@@ -2,21 +2,28 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Failure\FailedMessage;
-use Infocyph\Omnibus\Failure\FailureStore;
 use Infocyph\Omnibus\Failure\FailureRetryClaim;
+use Infocyph\Omnibus\Failure\FailureStore;
 use Infocyph\Omnibus\Failure\InMemoryFailureStore;
-use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
+use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Retry\ExponentialRetryStrategy;
+use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
 use Infocyph\Omnibus\Transport\Receiver;
 use Infocyph\Omnibus\Transport\Reservation;
-use Infocyph\Omnibus\Serialization\DecodeFailure;
+use InvalidArgumentException;
+use JsonException;
+use LogicException;
+use RuntimeException;
 
 test('settlement failures propagate without being treated as handler failures', function (): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -34,11 +41,13 @@ test('settlement failures propagate without being treated as handler failures', 
 
         public function __construct(private readonly Reservation $reservation) {}
 
+        #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
             throw new RuntimeException('acknowledgement unavailable for '.$reservation->receipt);
         }
 
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
         {
             if ($queue === '' || $limit < 1 || $visibilitySeconds <= 0.0) {
@@ -48,16 +57,19 @@ test('settlement failures propagate without being treated as handler failures', 
             return [$this->reservation];
         }
 
+        #[\Override]
         public function reject(Reservation $reservation): void
         {
             $this->rejected += $reservation->attempt;
         }
 
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0.0): void
         {
             $this->released += $reservation->attempt + (int) $delaySeconds;
         }
 
+        #[\Override]
         public function size(string $queue): int
         {
             return $queue === 'default' ? 0 : 1;
@@ -88,21 +100,25 @@ test('terminal failure persistence precedes destructive rejection', function ():
     $transport = new InMemoryTransport($clock);
     $transport->send(new Envelope(new TestCommand('terminal')), 'default');
     $failures = new class implements FailureStore {
+        #[\Override]
         public function add(FailedMessage $failure): void
         {
             throw new RuntimeException('failure store unavailable for '.$failure->id);
         }
 
+        #[\Override]
         public function all(int $limit = 100): array
         {
             return $limit > 0 ? [] : throw new InvalidArgumentException();
         }
 
+        #[\Override]
         public function clear(): int
         {
             return 0;
         }
 
+        #[\Override]
         public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
         {
             throw new LogicException(sprintf(
@@ -112,31 +128,37 @@ test('terminal failure persistence precedes destructive rejection', function ():
             ));
         }
 
+        #[\Override]
         public function find(string $id): ?FailedMessage
         {
             return $id === '' ? throw new InvalidArgumentException() : null;
         }
 
+        #[\Override]
         public function prune(DateTimeImmutable $before): int
         {
             return $before->getTimestamp() > 0 ? 0 : 1;
         }
 
+        #[\Override]
         public function markRetrySent(FailureRetryClaim $claim): bool
         {
             return $claim->token === '';
         }
 
+        #[\Override]
         public function remove(string $id): bool
         {
             return $id === 'present';
         }
 
+        #[\Override]
         public function removeRetried(FailureRetryClaim $claim): bool
         {
             return $claim->token === '';
         }
 
+        #[\Override]
         public function releaseRetry(FailureRetryClaim $claim): bool
         {
             return $claim->token === '';
@@ -187,8 +209,10 @@ test('poison reservations prefer their stable message identity over unsafe provi
     $receiver = new class($receipt) implements Receiver {
         public function __construct(private readonly string $receipt) {}
 
+        #[\Override]
         public function acknowledge(Reservation $reservation): void {}
 
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
         {
             if ($queue === '' || $limit < 1 || $visibilitySeconds <= 0.0) {
@@ -206,10 +230,13 @@ test('poison reservations prefer their stable message identity over unsafe provi
             ];
         }
 
+        #[\Override]
         public function reject(Reservation $reservation): void {}
 
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0.0): void {}
 
+        #[\Override]
         public function size(string $queue): int
         {
             return $queue === 'provider' ? 0 : 1;
@@ -241,8 +268,10 @@ test('decoded failures without a message stamp normalize unsafe provider receipt
     $receiver = new class($receipt) implements Receiver {
         public function __construct(private readonly string $receipt) {}
 
+        #[\Override]
         public function acknowledge(Reservation $reservation): void {}
 
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable
         {
             if ($limit < 1 || $visibilitySeconds <= 0) {
@@ -258,10 +287,13 @@ test('decoded failures without a message stamp normalize unsafe provider receipt
             )];
         }
 
+        #[\Override]
         public function reject(Reservation $reservation): void {}
 
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void {}
 
+        #[\Override]
         public function size(string $queue): int
         {
             return $queue === 'provider' ? 0 : 1;

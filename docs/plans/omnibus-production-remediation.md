@@ -126,3 +126,5 @@ All applicable blocking rules have verified evidence against the final candidate
 - B04.15: qualify DBLayerAfterCommitTest and IntegrationEnvironmentTest under their respective namespaces, import native classes and declare two Sender overrides. Target 55 historical internal/override findings. Preserve nested rollback, callback failure, host-context and environment assertions. No runtime or detector changes. Cumulative hosted verification pending.
 
 - B04.16: qualify ConsumerTest under Infocyph\\Omnibus\\Tests\\Feature, import native classes and declare ten anonymous receiver/scope/middleware overrides. Target 45 historical internal/override findings; preserve poison-message, retry, middleware and scope assertions. Cumulative hosted verification pending.
+
+- B04.17: qualify ConsumerSettlementTest and SchedulingTest under their test namespaces; import native classes and declare 25 anonymous Receiver/FailureStore overrides. Target 46 historical internal/override findings. Preserve ack failure, retry/failure storage, poison-message and scheduling assertions. No runtime or gate changes. Cumulative hosted verification pending.
