@@ -37,11 +37,16 @@ final class Time
     public static function fromDate(\DateTimeImmutable $date): int
     {
         $seconds = (int) $date->format('U');
-        if ($seconds < 0 || $seconds > intdiv(PHP_INT_MAX, self::MICROS_PER_SECOND)) {
+        if ($seconds < 0) {
             throw new \InvalidArgumentException('Date is outside the supported timestamp range.');
         }
 
-        return $seconds * (float) self::MICROS_PER_SECOND + (int) $date->format('u');
+        $micros = (int) $date->format('u');
+        if ($seconds > intdiv(PHP_INT_MAX - $micros, self::MICROS_PER_SECOND)) {
+            throw new \InvalidArgumentException('Date is outside the supported timestamp range.');
+        }
+
+        return $seconds * self::MICROS_PER_SECOND + $micros;
     }
 
     /**

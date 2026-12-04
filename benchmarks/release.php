@@ -478,22 +478,7 @@ function durableBaselines(): array
         foreach (QueueSchema::statements('sqlite') as $statement) {
             $first->statement($statement);
         }
-        $serializer = new JsonEnvelopeSerializer(
-            new MessageCodecRegistry([new CallbackMessageCodec(
-                'release.v1',
-                ReleaseDurableMessage::class,
-                static fn(ReleaseDurableMessage $message): array => ['sequence' => $message->sequence],
-                static function (array $data): ReleaseDurableMessage {
-                    $sequence = $data['sequence'] ?? null;
-                    if (!is_int($sequence)) {
-                        throw new UnexpectedValueException('Invalid durable benchmark message sequence.');
-                    }
-
-                    return new ReleaseDurableMessage($sequence);
-                },
-            )]),
-            new StampCodecRegistry(CoreStampCodecs::all()),
-        );
+        $serializer = durableBenchmarkSerializer();
         $clock = new SystemClock();
         $transports = [
             new DBLayerTransport($first, $serializer, $clock),
@@ -537,6 +522,27 @@ function durableBaselines(): array
             unlink($path);
         }
     }
+}
+
+/** @throws InvalidArgumentException When codec registration fails. */
+function durableBenchmarkSerializer(): JsonEnvelopeSerializer
+{
+    return new JsonEnvelopeSerializer(
+        new MessageCodecRegistry([new CallbackMessageCodec(
+            'release.v1',
+            ReleaseDurableMessage::class,
+            static fn(ReleaseDurableMessage $message): array => ['sequence' => $message->sequence],
+            static function (array $data): ReleaseDurableMessage {
+                $sequence = $data['sequence'] ?? null;
+                if (!is_int($sequence)) {
+                    throw new UnexpectedValueException('Invalid durable benchmark message sequence.');
+                }
+
+                return new ReleaseDurableMessage($sequence);
+            },
+        )]),
+        new StampCodecRegistry(CoreStampCodecs::all()),
+    );
 }
 
 function benchmarkSetting(string|false $value, string $default): string

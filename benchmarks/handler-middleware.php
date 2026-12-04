@@ -76,12 +76,10 @@ $results = [
 ];
 
 foreach ([0, 1, 3, 5, 10] as $count) {
-    $middleware = $count === 0
-        ? []
-        : array_map(
-            static fn(mixed $_): HandlerMiddleware => new PassthroughBenchmarkMiddleware(),
-            range(1, $count),
-        );
+    $middleware = [];
+    for ($i = 0; $i < $count; $i++) {
+        $middleware[] = new PassthroughBenchmarkMiddleware();
+    }
     $invoker = new HandlerInvoker($handlers, $middleware);
     $results['invoker_' . $count] = benchmarkMiddleware(
         $iterations,

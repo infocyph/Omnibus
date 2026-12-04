@@ -71,3 +71,12 @@ test('serialized identifiers and receipts are bounded before decoding', function
         ->and(fn() => ReservationReceipt::encode(str_repeat('i', 513), 'token'))
         ->toThrow(InvalidArgumentException::class);
 });
+
+test('timestamp conversion preserves exact integer microseconds', function (): void {
+    $date = new DateTimeImmutable('2026-01-01T00:00:00.123456+00:00');
+    expect(Time::fromDate($date))->toBe(1_767_225_600_123_456)
+        ->and(Time::toDate(Time::fromDate($date))->format('U.u'))->toBe($date->format('U.u'))
+        ->and(Time::fromDate(Time::toDate(PHP_INT_MAX)))->toBe(PHP_INT_MAX);
+    $overflow = new DateTimeImmutable('@' . intdiv(PHP_INT_MAX, 1_000_000) . '.999999');
+    expect(fn() => Time::fromDate($overflow))->toThrow(InvalidArgumentException::class);
+});
