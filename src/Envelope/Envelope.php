@@ -30,6 +30,7 @@ final readonly class Envelope
      * @template T of Stamp
      * @param class-string<T> $type
      * @return list<T>
+     * @throws \InvalidArgumentException
      */
     public function all(string $type): array
     {
@@ -47,6 +48,7 @@ final readonly class Envelope
      * @template T of Stamp
      * @param class-string<T> $type
      * @return T|null
+     * @throws \InvalidArgumentException
      */
     public function last(string $type): ?Stamp
     {
@@ -75,7 +77,10 @@ final readonly class Envelope
         return new self($this->message, [...$this->stamps, ...$stamps]);
     }
 
-    /** @param class-string<Stamp> ...$types */
+    /**
+     * @param class-string<Stamp> ...$types
+     * @throws \InvalidArgumentException
+     */
     public function without(string ...$types): self
     {
         if ($types === []) {
@@ -102,6 +107,9 @@ final readonly class Envelope
         return $removed ? new self($this->message, $retained) : $this;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function assertStampType(string $type): void
     {
         if (!is_a($type, Stamp::class, true)) {

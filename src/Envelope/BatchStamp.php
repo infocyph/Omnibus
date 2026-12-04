@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Envelope;
 
 final readonly class BatchStamp implements Stamp
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $workflowId,
         public string $itemId,

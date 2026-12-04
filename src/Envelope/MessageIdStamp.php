@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Envelope;
 
 final readonly class MessageIdStamp implements Stamp
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(public string $id)
     {
         if (

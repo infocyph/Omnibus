@@ -8,6 +8,9 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class ConsumeRequest
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $queue = 'default',
         public int $limit = 1,

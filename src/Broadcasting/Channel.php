@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Broadcasting;
 
 final readonly class Channel
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $name,
         public bool $private = false,

@@ -29,6 +29,9 @@ final readonly class CancellationToken
             || ($this->externalCancellation instanceof Closure && ($this->externalCancellation)());
     }
 
+    /**
+     * @throws ExecutionTimedOut
+     */
     public function throwIfCancellationRequested(): void
     {
         if ($this->isCancellationRequested()) {

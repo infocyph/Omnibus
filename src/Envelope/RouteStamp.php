@@ -8,6 +8,9 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class RouteStamp implements Stamp
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $transport,
         public string $queue,
