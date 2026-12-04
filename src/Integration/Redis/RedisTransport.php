@@ -125,6 +125,9 @@ LUA;
 return redis.call('ZCOUNT', KEYS[1], '-inf', ARGV[1]) + redis.call('ZCOUNT', KEYS[2], '-inf', ARGV[1])
 LUA;
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     public function __construct(
         private RedisClient $client,
         private EnvelopeSerializer $serializer,
@@ -144,6 +147,11 @@ LUA;
         }
     }
 
+    /**
+     * @throws InvalidReservation When a receipt is invalid or no longer owns the reservation.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
     #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
@@ -159,6 +167,13 @@ LUA;
         $this->assertChanged($changed, $reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Exception When identifier generation fails.
+     * @throws RedisBackendStateCorruption When the backend detects corrupted queue state.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
     #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
@@ -209,12 +224,23 @@ LUA;
         return $reservations;
     }
 
+    /**
+     * @throws InvalidReservation When a receipt is invalid or no longer owns the reservation.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
     #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->acknowledge($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws InvalidReservation When a receipt is invalid or no longer owns the reservation.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
     #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
@@ -235,6 +261,12 @@ LUA;
         $this->assertChanged($changed, $reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws \Exception When identifier generation fails.
+     * @throws \LogicException When a queued envelope has no message identifier.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
@@ -263,6 +295,11 @@ LUA;
         return $envelope;
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
     #[\Override]
     public function size(string $queue): int
     {
@@ -277,6 +314,9 @@ LUA;
         return self::nonNegativeInt($result, 'queue size');
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function nonNegativeInt(mixed $value, string $field): int
     {
         if (
@@ -289,6 +329,9 @@ LUA;
         return (int) $value;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function positiveInt(mixed $value, string $field): int
     {
         $resolved = self::nonNegativeInt($value, $field);
@@ -299,6 +342,9 @@ LUA;
         return $resolved;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function scalarString(mixed $value, string $field): string
     {
         if (!is_string($value)) {
@@ -308,6 +354,9 @@ LUA;
         return $value;
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private static function validateReceive(string $queue, int $limit, float $visibilitySeconds): void
     {
         QueueName::assert($queue);
@@ -324,6 +373,10 @@ LUA;
         }
     }
 
+    /**
+     * @throws InvalidReservation When a receipt is invalid or no longer owns the reservation.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private function assertChanged(mixed $changed, Reservation $reservation): void
     {
         if (self::nonNegativeInt($changed, 'affected reservation count') !== 1) {
@@ -334,6 +387,9 @@ LUA;
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private function assertQueue(string $queue): void
     {
         QueueName::assert($queue);
@@ -345,6 +401,7 @@ LUA;
     /**
      * @param list<string> $keys
      * @param list<string> $arguments
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
      */
     private function eval(string $script, array $keys, array $arguments): mixed
     {
@@ -372,6 +429,9 @@ LUA;
         ];
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private function microseconds(): int
     {
         return Time::fromDate($this->clock->now());

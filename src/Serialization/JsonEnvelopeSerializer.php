@@ -17,6 +17,9 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
     /** @var positive-int */
     private int $maximumStamps;
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     public function __construct(
         private MessageCodecRegistry $messages,
         private StampCodecRegistry $stamps,
@@ -29,6 +32,12 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         $this->maximumStamps = self::positive($maximumStamps, 'Maximum stamps');
     }
 
+    /**
+     * @throws \LengthException When the envelope exceeds configured bounds.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \JsonException When JSON encoding or decoding fails.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
     #[\Override]
     public function decode(string $payload): Envelope
     {
@@ -69,6 +78,12 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         );
     }
 
+    /**
+     * @throws \LengthException When the envelope exceeds configured bounds.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \JsonException When JSON encoding or decoding fails.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
     #[\Override]
     public function encode(Envelope $envelope): string
     {
@@ -108,7 +123,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $payload;
     }
 
-    /** @return int<2, 512> */
+    /**
+     * @return int<2, 512>
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private static function depth(int $value): int
     {
         if ($value < 2 || $value > 512) {
@@ -118,7 +136,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $value;
     }
 
-    /** @return positive-int */
+    /**
+     * @return positive-int
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private static function positive(int $value, string $field): int
     {
         if ($value < 1) {
@@ -128,7 +149,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $value;
     }
 
-    /** @return array<string, bool|float|int|string|null> */
+    /**
+     * @return array<string, bool|float|int|string|null>
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function scalarMap(mixed $value, string $field): array
     {
         $values = self::stringMap($value, $field);
@@ -154,7 +178,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $values;
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function string(array $data, string $key): string
     {
         $value = $data[$key] ?? null;
@@ -165,7 +192,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $value;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function stringMap(mixed $value, string $field): array
     {
         if (!is_array($value)) {

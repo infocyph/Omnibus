@@ -17,6 +17,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
      * @param class-string<T> $messageType
      * @param callable(T): array<string, mixed> $encoder
      * @param callable(array<string, mixed>): object $decoder
+     * @throws \InvalidArgumentException When the alias or concrete message class is invalid.
      */
     public function __construct(
         private string $name,
@@ -49,6 +50,10 @@ final readonly class CallbackMessageCodec implements MessageCodec
         return $this->name;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
     #[\Override]
     public function decode(array $payload): object
     {
@@ -62,6 +67,11 @@ final readonly class CallbackMessageCodec implements MessageCodec
         return $message;
     }
 
+    /**
+     * @throws \InvalidArgumentException When the message type does not match the codec.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
     #[\Override]
     public function encode(object $message): array
     {
@@ -84,6 +94,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
     /**
      * @param array<mixed, mixed> $payload
      * @return array<string, mixed>
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
      */
     private static function validatePayload(array $payload, string $name): array
     {
@@ -108,6 +119,9 @@ final readonly class CallbackMessageCodec implements MessageCodec
         return $payload;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function validateValue(mixed $value, string $name): void
     {
         if (
