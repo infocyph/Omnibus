@@ -300,7 +300,7 @@ test('native worker pool leaves unrelated child status owned by the host', funct
 
         $status = 0;
         $waited = pcntl_waitpid($externalPid, $status);
-        /** @var int $status */
+        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
         expect($waited)->toBe($externalPid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);

@@ -37,8 +37,12 @@ $bus = new MessageBus(
 );
 
 header('Content-Type: application/json');
-$uri = $_SERVER['REQUEST_URI'] ?? '/';
-$failurePath = parse_url($uri, PHP_URL_PATH) === '/failure';
+function benchmarkFailurePath(mixed $uri): bool
+{
+    return is_string($uri) && parse_url($uri, PHP_URL_PATH) === '/failure';
+}
+
+$failurePath = benchmarkFailurePath($_SERVER['REQUEST_URI'] ?? '/');
 
 try {
     $message = new OmnibusReleaseHttpMessage($failurePath ? -1 : 42);

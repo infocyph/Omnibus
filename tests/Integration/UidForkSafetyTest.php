@@ -32,7 +32,7 @@ test('UID 6 resets monotonic state after fork without changing canonical IDs', f
         $parentId = ULID::generateMonotonic($fixed);
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
-        /** @var int $status */
+        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
         expect($reaped)->toBe($pid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);

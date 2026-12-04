@@ -18,6 +18,16 @@ use Psr\Clock\ClockInterface;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+/** @throws RuntimeException */
+function benchmarkWaitStatus(mixed $status): int
+{
+    if (!is_int($status)) {
+        throw new RuntimeException('Child wait returned an invalid status.');
+    }
+
+    return $status;
+}
+
 final readonly class ContentionMessage
 {
     public function __construct(public int $sequence) {}
@@ -231,7 +241,9 @@ try {
 
     foreach ($children as $pid) {
         $status = 0;
-        if (pcntl_waitpid($pid, $status) !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
+        $reaped = pcntl_waitpid($pid, $status);
+        $status = benchmarkWaitStatus($status);
+        if ($reaped !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
             throw new RuntimeException(sprintf('Contention worker %d failed.', $pid));
         }
     }

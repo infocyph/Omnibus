@@ -170,11 +170,12 @@ test('parallel SQLite consumers reserve every message exactly once', function ()
             if (pcntl_waitpid($pid, $status) !== $pid) {
                 throw new RuntimeException('Unable to reap parallel SQLite child.');
             }
+            $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
             $exitCode = pcntl_wifexited($status) ? pcntl_wexitstatus($status) : null;
             $cleanSignal = pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGTERM;
             if ($exitCode !== 0 && !$cleanSignal) {
                 $detail = 'no child report was written';
-                $report = $reports[$index] ?? throw new RuntimeException('Missing parallel child report path.');
+                $report = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::reportPath($reports, $index);
                 if (is_file($report)) {
                     $decoded = json_decode((string) file_get_contents($report), true);
                     if (is_array($decoded) && is_string($decoded['error'] ?? null)) {

@@ -91,11 +91,9 @@ function benchmarkOutputPath(string $requested): string
 
 /**
  * @return array{status:int,latency:float,body:array<mixed>|null}
- * @throws InvalidArgumentException
  */
 function httpRequest(string $url): array
 {
-    $url = benchmarkLoopbackUrl($url);
     $started = hrtime(true);
     http_clear_last_response_headers();
     $body = file_get_contents($url, false, stream_context_create([
@@ -126,6 +124,7 @@ function httpRequest(string $url): array
  */
 function httpClient(string $url, int $requests, int $status, array $body): array
 {
+    $url = benchmarkLoopbackUrl($url);
     $successful = $timeouts = 0;
     $latencies = [];
     for ($i = 0; $i < $requests; $i++) {

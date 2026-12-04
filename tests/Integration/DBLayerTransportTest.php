@@ -150,7 +150,7 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
     } finally {
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
-        /** @var int $status */
+        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
         if (is_file($ready)) {
             unlink($ready);
         }

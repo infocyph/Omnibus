@@ -291,4 +291,24 @@ final class IntegrationEnvironment
         return $pid;
     }
 
+
+    /** @throws \RuntimeException */
+    public static function waitStatus(mixed $status): int
+    {
+        if (!is_int($status)) {
+            throw new \RuntimeException('Child wait returned an invalid status.');
+        }
+
+        return $status;
+    }
+
+    /**
+     * @param list<string> $reports
+     * @throws \RuntimeException
+     */
+    public static function reportPath(array $reports, int $index): string
+    {
+        return $reports[$index] ?? throw new \RuntimeException('Missing parallel child report path.');
+    }
+
 }

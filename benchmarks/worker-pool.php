@@ -67,11 +67,15 @@ function omnibusWorkerPoolMeasure(callable $operation): array
 }
 
 /**
- * @param array<array-key, mixed> $usage
+ * @param array<array-key, mixed>|false $usage
  * @throws RuntimeException
  */
-function omnibusWorkerPoolCpuSeconds(array $usage): float
+function omnibusWorkerPoolCpuSeconds(array|false $usage): float
 {
+    if ($usage === false) {
+        throw new RuntimeException('Unable to measure worker pool CPU usage.');
+    }
+
     $userSeconds = $usage['ru_utime.tv_sec'] ?? null;
     $userMicros = $usage['ru_utime.tv_usec'] ?? null;
     $systemSeconds = $usage['ru_stime.tv_sec'] ?? null;
@@ -233,7 +237,10 @@ function omnibusWorkerPoolRecycle(string $backend, int $cycles): array
     }
 }
 
-/** @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float} */
+/**
+ * @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolIdle(string $backend, float $seconds): array
 {
     $deadline = hrtime(true) + (int) round($seconds * 1_000_000_000.0);
