@@ -9,23 +9,35 @@ function observedPids(int $root): array
     $visited = [];
     while ($pending !== []) {
         $pid = array_pop($pending);
-        if (!is_int($pid) || isset($visited[$pid]) || !is_dir('/proc/' . $pid)) {
+        if (isset($visited[$pid]) || !is_dir('/proc/' . $pid)) {
             continue;
         }
         $visited[$pid] = true;
-        $path = sprintf('/proc/%d/task/%d/children', $pid, $pid);
-        $text = is_readable($path) ? file_get_contents($path) : false;
-        if (!is_string($text) || trim($text) === '') {
-            continue;
-        }
-        foreach (preg_split('/\s+/', trim($text)) ?: [] as $child) {
-            if (ctype_digit($child)) {
-                $pending[] = (int) $child;
-            }
+        foreach (observedChildPids($pid) as $child) {
+            $pending[] = $child;
         }
     }
 
     return array_keys($visited);
+}
+
+/** @return list<int> */
+function observedChildPids(int $pid): array
+{
+    $path = sprintf('/proc/%d/task/%d/children', $pid, $pid);
+    $text = is_readable($path) ? file_get_contents($path) : false;
+    if (!is_string($text) || trim($text) === '') {
+        return [];
+    }
+    $children = [];
+    $tokens = preg_split('/\s+/', trim($text));
+    foreach ($tokens === false ? [] : $tokens as $child) {
+        if (ctype_digit($child)) {
+            $children[] = (int) $child;
+        }
+    }
+
+    return $children;
 }
 
 /** @return array{rss_bytes:int,cpu_nanoseconds:int,processes:int} */

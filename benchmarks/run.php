@@ -108,7 +108,14 @@ $serializer = new JsonEnvelopeSerializer(
             'benchmark.v1',
             BenchmarkMessage::class,
             static fn(BenchmarkMessage $item): array => ['value' => $item->value],
-            static fn(array $data): BenchmarkMessage => new BenchmarkMessage((int) ($data['value'] ?? 0)),
+            static function (array $data): BenchmarkMessage {
+                $value = $data['value'] ?? null;
+                if (!is_int($value)) {
+                    throw new UnexpectedValueException('Invalid benchmark message value.');
+                }
+
+                return new BenchmarkMessage($value);
+            },
         ),
     ]),
     new StampCodecRegistry(CoreStampCodecs::all()),

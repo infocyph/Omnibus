@@ -46,9 +46,14 @@ try {
                 'soak.v1',
                 DurableSoakMessage::class,
                 static fn(DurableSoakMessage $message): array => ['sequence' => $message->sequence],
-                static fn(array $data): DurableSoakMessage => new DurableSoakMessage(
-                    (int) ($data['sequence'] ?? -1),
-                ),
+                static function (array $data): DurableSoakMessage {
+                    $sequence = $data['sequence'] ?? null;
+                    if (!is_int($sequence)) {
+                        throw new UnexpectedValueException('Invalid durable soak message sequence.');
+                    }
+
+                    return new DurableSoakMessage($sequence);
+                },
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),

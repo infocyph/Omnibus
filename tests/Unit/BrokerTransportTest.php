@@ -52,41 +52,9 @@ test('broker transport rejects capabilities the selected provider does not offer
 });
 
 test('broker transport rejects provider over-delivery and invalid yielded values', function (mixed $delivery): void {
-    $backend = new class($delivery) implements BrokerBackend {
-        public function __construct(private readonly mixed $delivery) {}
-
-        public function acknowledge(string $queue, string $receipt): void {}
-
-        public function capabilities(): BrokerCapabilities
-        {
-            return new BrokerCapabilities(true, true, false, 10);
-        }
-
-        public function receive(string $queue, int $limit, float $visibilitySeconds): array
-        {
-            if ($queue === '' || $limit < 1 || $visibilitySeconds <= 0.0) {
-                return [];
-            }
-
-            return [$this->delivery, $this->delivery];
-        }
-
-        public function reject(string $queue, string $receipt): void {}
-
-        public function release(string $queue, string $receipt, float $delaySeconds): void {}
-
-        public function send(
-            string $queue,
-            string $messageId,
-            string $payload,
-            float $delaySeconds,
-        ): void {}
-
-        public function size(string $queue): int
-        {
-            return $queue === '' ? 0 : 2;
-        }
-    };
+    $backend = $this->createStub(BrokerBackend::class);
+    $backend->method('capabilities')->willReturn(new BrokerCapabilities(true, true, false, 10));
+    $backend->method('receive')->willReturn([$delivery, $delivery]);
     $transport = new BrokerTransport($backend, TestSerializer::make());
 
     expect(fn() => [...$transport->receive('work', 1)])

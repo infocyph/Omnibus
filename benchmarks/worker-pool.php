@@ -52,6 +52,9 @@ function omnibusWorkerPoolMeasure(callable $operation): array
     $operation();
     $elapsed = (hrtime(true) - $started) / 1_000_000;
     $afterUsage = getrusage();
+    if ($beforeUsage === false || $afterUsage === false) {
+        throw new RuntimeException('Unable to measure worker pool CPU usage.');
+    }
     $cpuMs = (omnibusWorkerPoolCpuSeconds($afterUsage) - omnibusWorkerPoolCpuSeconds($beforeUsage)) * 1_000;
 
     return [

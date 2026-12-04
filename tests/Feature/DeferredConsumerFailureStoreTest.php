@@ -70,7 +70,9 @@ it('rejects an invalid deferred failure store on terminal failure', function ():
         new ExponentialRetryStrategy(maximumAttempts: 1),
         null,
         $clock,
-        failureStoreResolver: static fn(): stdClass => new stdClass(),
+        new \Infocyph\Omnibus\Consumer\DirectExecutionScope(),
+        null,
+        static fn(): stdClass => new stdClass(),
     );
     expect(fn() => $consumer->run())->toThrow(TypeError::class);
 });

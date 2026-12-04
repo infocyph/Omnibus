@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
 use Infocyph\Omnibus\Handler\HandlerMap;
@@ -36,7 +37,8 @@ $bus = new MessageBus(
 );
 
 header('Content-Type: application/json');
-$failurePath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) === '/failure';
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+$failurePath = is_string($uri) && parse_url($uri, PHP_URL_PATH) === '/failure';
 
 try {
     $message = new OmnibusReleaseHttpMessage($failurePath ? -1 : 42);
@@ -60,6 +62,9 @@ try {
         }
     } else {
         $envelope = $bus->dispatch($message);
+    }
+    if (!$envelope instanceof Envelope) {
+        throw new RuntimeException('Expected benchmark envelope.');
     }
     $handled = $envelope->last(HandledStamp::class);
     $value = $handled instanceof HandledStamp ? $handled->result : null;

@@ -98,20 +98,28 @@ final class IntegrationEnvironment
             return [];
         }
 
-        $candidates = $required === [] ? array_keys($definitions) : $required;
+        return self::configuredRedisCases($definitions, $required);
+    }
+
+    /**
+     * @param array<string, array{string,string,string,string}> $definitions
+     * @param list<string> $required
+     * @return array<string,array{string,string,string,string}>
+     */
+    private static function configuredRedisCases(array $definitions, array $required): array
+    {
+        $strict = $required !== [];
+        $candidates = $strict ? $required : array_keys($definitions);
         $configured = [];
         foreach ($candidates as $service) {
             $case = $definitions[$service];
-            $ready = self::environmentPairConfigured($case[1], $case[2]);
-            if ($required !== []) {
-                $ready = $ready && self::environmentValueConfigured($case[3]);
-            }
-            if ($ready) {
+            if (self::environmentPairConfigured($case[1], $case[2])
+                && (!$strict || self::environmentValueConfigured($case[3]))) {
                 $configured[$service] = $case;
 
                 continue;
             }
-            if (in_array($service, $required, true)) {
+            if ($strict) {
                 throw new \RuntimeException(sprintf(
                     'Required %s integration is unavailable: service configuration is missing.',
                     $service,

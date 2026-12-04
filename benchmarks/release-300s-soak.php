@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Infocyph\Omnibus\Clock\SystemClock;
 use Infocyph\Omnibus\Consumer\Consumer;
+use Infocyph\Omnibus\Consumer\ConsumerResult;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
 use Infocyph\Omnibus\Failure\InMemoryFailureStore;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
@@ -82,7 +83,7 @@ do {
         $request->complete();
     }
 
-    if ($result->received !== 1 || $result->succeeded !== 1 || $result->failed !== 0
+    if (!$result instanceof ConsumerResult || $result->received !== 1 || $result->succeeded !== 1 || $result->failed !== 0
         || $binding->runtime() !== null || $binding->request() !== null) {
         throw new RuntimeException('Persistent request/consumer lifecycle failed to settle safely.');
     }
