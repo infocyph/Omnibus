@@ -93,7 +93,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           php candidate/benchmarks/release-acceptance.php results hosted | tee results/acceptance.json
           jq -e --rawfile sha results/candidate-revision.txt '.passed == true and .certification_scope == "github-hosted-matched" and .environment_stable == false and .runner_environment == "github-hosted" and .candidate_revision == ($sha | rtrimstr("\n"))' results/acceptance.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: omnibus-stable-performance-results

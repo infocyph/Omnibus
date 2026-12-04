@@ -98,7 +98,7 @@ optional. The dedicated replica lane uses the narrower
 ``["mysql","mariadb","postgres"]`` manifest rather than inheriting the full
 release matrix.
 
-Run the full local parity matrix with PHP 8.4 or 8.5 and the ``pdo_sqlite``,
+Run the full local parity matrix with PHP 8.4, 8.5 or 8.6 and the ``pdo_sqlite``,
 ``pdo_mysql``, ``pdo_pgsql``, ``pdo_sqlsrv``, ``redis`` and
 ``memcached`` extensions installed in the PHP runtime executing Composer.
 PCNTL/POSIX are needed only for standalone process/signal tests that select

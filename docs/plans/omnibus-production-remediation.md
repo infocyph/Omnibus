@@ -31,7 +31,7 @@ One logical batch = one commit; if a batch must be subdivided use Bxx.1 etc with
 | --- | --- | --- |
 | B00 | Initial review, baseline, source inventory, handoff mapping, tracker and PR. | Initial review recorded; exhaustive inspection pending |
 | B01 | Resolve and review latest stable dependencies: UID 6.0.2, CacheLayer 4.2, DBLayer 6.2, Runwire 4.0.1 (latest GitHub releases on 2026-12-04). Check exact Packagist constraints and API changes; keep PHPForge main, PSR clock/event contracts. Runwire 4 major boundary needs explicit compatibility decision; PR #20 exists. Align optional suggestions, examples, consumer install and dependency-only performance baseline. | Changes committed; hosted compatibility pending |
-| B02 | CI alignment: PHP 8.4/8.5/8.6 where supported, ubuntu-latest, concurrency cancel, release/schedule/PR semantics, clean install and dependency inventories; preserve meaningful tests and existing acceptance. | Pending |
+| B02 | CI alignment: PHP 8.4/8.5/8.6 where supported, ubuntu-latest, concurrency cancel, release/schedule/PR semantics, clean install and dependency inventories; preserve meaningful tests and existing acceptance. | Changes committed; hosted verification pending |
 | B03 | PHPStan root causes: source/fixtures, templates, callable contracts, Pest inference and dependency changes; resolve remaining findings in sub-batches. | Pending |
 | B04 | Psalm production-source contract backlog: overrides, throws, types, optional extension requirements, true taint/ownership findings. | Pending |
 | B05 | Psalm test/fixture/benchmark backlog: Pest test-case binding, internal visibility, closure/reference and iterable shapes; maintain assertions. Resolve every actionable error; track other issues separately. | Pending |
@@ -74,3 +74,5 @@ All applicable blocking rules have verified evidence against the final candidate
 - 2026-12-04 B00: tree inventory, selected source/docs/test excerpts, Composer, both workflows, production feedback and failed analysis logs reviewed. No runtime source change, dependencies not changed, no fresh hosted CI or full per-file audit claimed. New branch based on recorded main SHA.
 
 - B01: raised Composer floors to UID 6.0.2, CacheLayer 4.2, DBLayer 6.2 and Runwire 4.0.1; aligned active installation examples, optional adapter consumer and dependency-only benchmark. Updated documentation tool floors using PyPI release metadata. PSR constraints already current. Existing historical upgrade and certification records retained. Runwire major migration, resolver and strict Sphinx verification pending on hosted CI.
+
+- B02: inherit PHPForge PHP 8.4/8.5/8.6 matrix, add PHP 8.6 to examples, enable workflow dispatch and concurrency cancellation, update setup-python and upload-artifact to v7. Retain minimum-runtime consumer and matched benchmark lanes; no gates weakened.
