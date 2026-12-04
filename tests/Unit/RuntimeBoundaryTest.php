@@ -62,12 +62,12 @@ test('reservation result failure and workflow invariants reject corrupt state', 
 });
 
 test('serialized identifiers and receipts are bounded before decoding', function (): void {
-    expect(fn() => new Infocyph\Omnibus\Envelope\MessageIdStamp(str_repeat('m', 192)))
+    expect(fn() => new \Infocyph\Omnibus\Envelope\MessageIdStamp(str_repeat('m', 192)))
         ->toThrow(InvalidArgumentException::class)
-        ->and(fn() => new Infocyph\Omnibus\Envelope\RouteStamp("sync\n", 'work'))
+        ->and(fn() => new \Infocyph\Omnibus\Envelope\RouteStamp("sync\n", 'work'))
         ->toThrow(InvalidArgumentException::class)
         ->and(fn() => ReservationReceipt::decode(str_repeat('x', 1_025)))
-        ->toThrow(Infocyph\Omnibus\Transport\InvalidReservation::class)
+        ->toThrow(\Infocyph\Omnibus\Transport\InvalidReservation::class)
         ->and(fn() => ReservationReceipt::encode(str_repeat('i', 513), 'token'))
         ->toThrow(InvalidArgumentException::class);
 });
