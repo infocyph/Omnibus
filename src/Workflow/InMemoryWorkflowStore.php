@@ -105,7 +105,8 @@ final class InMemoryWorkflowStore implements WorkflowStore
     #[\Override]
     public function confirmDispatched(string $id, string $itemId, string $claimToken): void
     {
-        $entry = &$this->entryByItem($this->workflow($id), $itemId);
+        $workflow = &$this->workflow($id);
+        $entry = &$workflow['items'][$this->indexByItem($workflow, $itemId)];
         if (
             $entry['status'] !== WorkflowItemStatus::Dispatching
             || $entry['claim_token'] !== $claimToken
@@ -273,7 +274,8 @@ final class InMemoryWorkflowStore implements WorkflowStore
     #[\Override]
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {
-        $entry = &$this->entryByItem($this->workflow($id), $itemId);
+        $workflow = &$this->workflow($id);
+        $entry = &$workflow['items'][$this->indexByItem($workflow, $itemId)];
         if (
             $entry['status'] !== WorkflowItemStatus::Dispatching
             || $entry['claim_token'] !== $claimToken
@@ -389,17 +391,15 @@ final class InMemoryWorkflowStore implements WorkflowStore
      *     status: WorkflowStatus,
      *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
      * } $workflow
-     * @return array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}
      * @throws \OutOfBoundsException When the requested workflow item does not exist.
      */
-    private function &entryByItem(array &$workflow, string $itemId): array
+    private function indexByItem(array $workflow, string $itemId): int
     {
-        foreach ($workflow['items'] as &$entry) {
+        foreach ($workflow['items'] as $index => $entry) {
             if ($entry['item']->itemId === $itemId) {
-                return $entry;
+                return $index;
             }
         }
-        unset($entry);
 
         throw new \OutOfBoundsException(sprintf('Workflow item "%s" does not exist.', $itemId));
     }

@@ -9,6 +9,9 @@ use Infocyph\Omnibus\Serialization\DecodeFailure;
 
 final readonly class Reservation
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function __construct(
         public string $receipt,
         public string $queue,
@@ -31,6 +34,9 @@ final readonly class Reservation
         QueueName::assert($queue);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function decoded(
         string $receipt,
         string $queue,
@@ -41,6 +47,9 @@ final readonly class Reservation
         return new self($receipt, $queue, $attempt, $messageId, $envelope, null);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function undecodable(
         string $receipt,
         string $queue,

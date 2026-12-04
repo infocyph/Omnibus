@@ -24,6 +24,7 @@ final class PolicyKey
 
     /**
      * @throws \InvalidArgumentException
+     * @throws \UnexpectedValueException
      */
     public static function storage(string $namespace, string $key): string
     {

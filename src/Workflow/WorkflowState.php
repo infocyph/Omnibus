@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Workflow;
 
 final readonly class WorkflowState
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $id,
         public string $kind,

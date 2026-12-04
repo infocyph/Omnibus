@@ -34,6 +34,8 @@ final readonly class FixedWindowRateLimitScope implements ExecutionScope
 
     /**
      * @throws RateLimitExceeded
+     * @throws \InvalidArgumentException
+     * @throws \UnexpectedValueException
      */
     #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed

@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Workflow;
 
 final readonly class WorkflowDispatchClaim
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public WorkflowItem $item,
         public string $token,

@@ -99,7 +99,9 @@ final readonly class CallbackMessageCodec implements MessageCodec
     private static function validatePayload(array $payload, string $name): array
     {
         try {
-            json_encode($payload, JSON_THROW_ON_ERROR, 512);
+            if (json_encode($payload, 0, 512) === false) {
+                throw new \JsonException(json_last_error_msg(), json_last_error());
+            }
         } catch (\JsonException $failure) {
             throw new \UnexpectedValueException(
                 sprintf('Codec "%s" must encode bounded JSON-compatible data.', $name),

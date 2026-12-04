@@ -8,6 +8,9 @@ final class QueueName
 {
     public const int MAXIMUM_BYTES = 191;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function assert(string $queue): void
     {
         if (

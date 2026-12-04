@@ -6,7 +6,10 @@ namespace Infocyph\Omnibus\Transport;
 
 final readonly class TransportRegistry
 {
-    /** @param array<string, Sender|(\Closure(): Sender)> $transports */
+    /**
+     * @param array<string, Sender|(\Closure(): Sender)> $transports
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $transports)
     {
         foreach ($transports as $name => $transport) {
@@ -26,6 +29,9 @@ final readonly class TransportRegistry
         return $transport;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $name, mixed $transport): void
     {
         if (
