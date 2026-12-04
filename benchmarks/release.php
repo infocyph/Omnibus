@@ -346,7 +346,7 @@ function observedHttp(
         $workload['result']['memory'] = [
             'average_mb' => $averageRss / 1_048_576,
             'peak_mb' => $peakRss / 1_048_576,
-            'growth_mb' => $growthRss / 1_048_576,
+            'growth_mb' => max(0.0, $growthRss) / 1_048_576.0,
         ];
 
         return $workload;

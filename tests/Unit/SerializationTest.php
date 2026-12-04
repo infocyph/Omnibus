@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\ChainStamp;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
@@ -20,6 +22,12 @@ use Infocyph\Omnibus\Tests\Fixtures\InterfaceMessageCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\InterfaceStampCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use InvalidArgumentException;
+use JsonException;
+use LengthException;
+use ReflectionClass;
+use stdClass;
+use UnexpectedValueException;
 
 function omnibusSerializer(): JsonEnvelopeSerializer
 {
