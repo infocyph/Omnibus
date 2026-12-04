@@ -14,7 +14,10 @@ final readonly class StampCodecRegistry
     /** @var array<class-string<Stamp>, StampCodec> */
     private array $byType;
 
-    /** @param iterable<StampCodec> $codecs */
+    /**
+     * @param iterable<StampCodec> $codecs
+     * @throws \InvalidArgumentException
+     */
     public function __construct(iterable $codecs)
     {
         $byAlias = $byType = [];
@@ -32,12 +35,18 @@ final readonly class StampCodecRegistry
         $this->byType = $byType;
     }
 
+    /**
+     * @throws UnknownStampType
+     */
     public function forAlias(string $alias): StampCodec
     {
         return $this->byAlias[$alias]
             ?? throw new UnknownStampType(sprintf('Stamp alias "%s" is not allowed.', $alias));
     }
 
+    /**
+     * @throws UnknownStampType
+     */
     public function forStamp(Stamp $stamp): StampCodec
     {
         return $this->byType[$stamp::class]
@@ -46,6 +55,9 @@ final readonly class StampCodecRegistry
             );
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateIdentity(string $alias, string $type): void
     {
         if (

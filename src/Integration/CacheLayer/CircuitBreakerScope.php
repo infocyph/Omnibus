@@ -84,6 +84,7 @@ final readonly class CircuitBreakerScope implements ExecutionScope
     /**
      * @return array{generation:int,probe:LockHandle|null}
      * @throws CircuitOpen
+     * @throws \Throwable
      */
     private function assertExecutionAllowed(string $key): array
     {
@@ -140,6 +141,10 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         return $key . '.probe';
     }
 
+    /**
+     * @throws CircuitOpen
+     * @throws \Throwable
+     */
     private function recordFailure(string $key, bool $probe): void
     {
         $this->withLock($key, function () use ($key, $probe): void {
@@ -164,6 +169,7 @@ final readonly class CircuitBreakerScope implements ExecutionScope
     /**
      * @param array{generation:int,probe:LockHandle|null} $admission
      * @throws \RuntimeException
+     * @throws \Throwable
      */
     private function recordSuccess(string $key, array $admission): void
     {

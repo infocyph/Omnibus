@@ -15,7 +15,10 @@ use Infocyph\Omnibus\Envelope\UniqueStamp;
 
 final class CoreStampCodecs
 {
-    /** @return list<StampCodec> */
+    /**
+     * @return list<StampCodec>
+     * @throws \InvalidArgumentException
+     */
     public static function all(): array
     {
         return [

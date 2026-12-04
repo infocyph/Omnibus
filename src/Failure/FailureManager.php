@@ -85,6 +85,7 @@ final readonly class FailureManager
     /**
      * @throws UndecodableFailure When the payload cannot be replayed.
      * @throws WorkflowFailureRequiresRecovery When workflow-specific recovery is required.
+     * @throws \InvalidArgumentException
      */
     private static function replay(FailedMessage $failure): Envelope
     {

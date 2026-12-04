@@ -13,7 +13,10 @@ final readonly class UniqueSender implements Sender
     /** @var \Closure(Envelope):string */
     private \Closure $key;
 
-    /** @param callable(Envelope):string $key */
+    /**
+     * @param callable(Envelope):string $key
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private Sender $sender,
         private DetachedLeaseProvider $locks,
@@ -32,6 +35,10 @@ final readonly class UniqueSender implements Sender
         $this->key = $key(...);
     }
 
+    /**
+     * @throws DuplicateMessage
+     * @throws \InvalidArgumentException
+     */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {

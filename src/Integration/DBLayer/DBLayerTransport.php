@@ -381,6 +381,7 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
      * @param array<string, mixed> $row
      * @throws \UnexpectedValueException When stored queue data is malformed.
      * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     * @throws \JsonException
      */
     private function reservationFromRow(array $row, string $queue, string $token): Reservation
     {

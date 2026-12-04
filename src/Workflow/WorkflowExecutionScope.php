@@ -14,6 +14,9 @@ final readonly class WorkflowExecutionScope implements ExecutionScope
         private WorkflowStore $workflows,
     ) {}
 
+    /**
+     * @throws WorkflowInconsistentDelivery
+     */
     #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {

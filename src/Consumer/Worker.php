@@ -20,6 +20,9 @@ final class Worker
 
     private bool $stopRequested = false;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private readonly Consumer $consumer,
         private readonly WorkerOptions $options = new WorkerOptions(),

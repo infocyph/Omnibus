@@ -14,7 +14,10 @@ final readonly class FixedWindowRateLimitScope implements ExecutionScope
     /** @var \Closure(Envelope):string */
     private \Closure $key;
 
-    /** @param callable(Envelope):string $key */
+    /**
+     * @param callable(Envelope):string $key
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private ExecutionScope $inner,
         private AtomicCounterStoreInterface $counters,
@@ -29,6 +32,9 @@ final readonly class FixedWindowRateLimitScope implements ExecutionScope
         $this->key = \Closure::fromCallable($key);
     }
 
+    /**
+     * @throws RateLimitExceeded
+     */
     #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {

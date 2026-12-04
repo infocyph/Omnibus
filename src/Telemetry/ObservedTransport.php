@@ -55,6 +55,9 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $transition;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
@@ -107,6 +110,9 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         ));
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {

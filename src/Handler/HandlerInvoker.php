@@ -11,7 +11,10 @@ final readonly class HandlerInvoker
     /** @var (\Closure(object, Envelope, HandlerContext): mixed)|null */
     private ?\Closure $pipeline;
 
-    /** @param iterable<HandlerMiddleware> $middleware */
+    /**
+     * @param iterable<HandlerMiddleware> $middleware
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private HandlerMap $handlers, iterable $middleware = [])
     {
         $normalized = [];
@@ -50,6 +53,10 @@ final readonly class HandlerInvoker
         $this->pipeline = $next;
     }
 
+    /**
+     * @throws AmbiguousHandler
+     * @throws HandlerNotFound
+     */
     public function invoke(
         object $message,
         Envelope $envelope,
@@ -67,6 +74,9 @@ final readonly class HandlerInvoker
         return ($this->pipeline)($message, $envelope, $context);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function normalize(mixed $middleware): HandlerMiddleware
     {
         if (!$middleware instanceof HandlerMiddleware) {

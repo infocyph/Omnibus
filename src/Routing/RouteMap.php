@@ -9,7 +9,10 @@ final class RouteMap
     /** @var array<class-string, Route> */
     private array $resolved = [];
 
-    /** @param array<class-string, Route> $routes */
+    /**
+     * @param array<class-string, Route> $routes
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $routes = [], private readonly Route $default = new Route())
     {
         foreach ($routes as $type => $route) {
@@ -17,6 +20,9 @@ final class RouteMap
         }
     }
 
+    /**
+     * @throws AmbiguousRoute
+     */
     public function for(object $message): Route
     {
         $class = $message::class;
@@ -51,6 +57,9 @@ final class RouteMap
         return $this->resolved[$class] = $this->default;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $type, mixed $route): void
     {
         if (

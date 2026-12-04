@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Integration\CacheLayer;
 
 final class PolicyKey
 {
+    /**
+     * @throws \UnexpectedValueException
+     */
     public static function assert(string $key): void
     {
         if (
@@ -19,6 +22,9 @@ final class PolicyKey
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function storage(string $namespace, string $key): string
     {
         self::assert($key);
