@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
+use DomainException;
+use Generator;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Envelope\BatchStamp;
@@ -38,6 +43,10 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowPostSettlementFailure;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use InvalidArgumentException;
+use LengthException;
+use LogicException;
+use RuntimeException;
 
 test('chain dispatches strictly after handled settlement and stops after failure', function (): void {
     $events = [];
@@ -248,6 +257,7 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
 
         public function __construct(private readonly InMemoryTransport $inner) {}
 
+        #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
             if ($this->failAcknowledgement) {
@@ -258,26 +268,31 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
             $this->inner->acknowledge($reservation);
         }
 
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable
         {
             return $this->inner->receive($queue, $limit, $visibilitySeconds);
         }
 
+        #[\Override]
         public function reject(Reservation $reservation): void
         {
             $this->inner->reject($reservation);
         }
 
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void
         {
             $this->inner->release($reservation, $delaySeconds);
         }
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             return $this->inner->send($envelope, $queue);
         }
 
+        #[\Override]
         public function size(string $queue): int
         {
             return $this->inner->size($queue);
@@ -459,6 +474,7 @@ test('partial dispatch failures expose the durable workflow and release every un
 
         public function __construct(private readonly int $failureAt) {}
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             if ($queue === '') {
@@ -497,6 +513,7 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $store = new InMemoryWorkflowStore($clock);
     $sender = new class() implements Sender {
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             throw new RuntimeException(sprintf(
@@ -521,6 +538,7 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
 test('claim cleanup failure never replaces the primary sender exception', function (): void {
     $store = new FailingClaimReleaseWorkflowStore(new InMemoryWorkflowStore());
     $sender = new class() implements Sender {
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             throw new DomainException(sprintf(
@@ -553,12 +571,18 @@ test('a next-chain dispatch failure is reported after the current item remains d
 
         public function __construct(private readonly InMemoryTransport $inner) {}
 
+        #[\Override]
         public function acknowledge(Reservation $reservation): void { $this->inner->acknowledge($reservation); }
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable { return $this->inner->receive($queue, $limit, $visibilitySeconds); }
+        #[\Override]
         public function reject(Reservation $reservation): void { $this->inner->reject($reservation); }
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void { $this->inner->release($reservation, $delaySeconds); }
+        #[\Override]
         public function size(string $queue): int { return $this->inner->size($queue); }
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             $this->sends++;
