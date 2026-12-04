@@ -35,7 +35,7 @@ No durable backend initializes unless it is explicitly constructed.
 DBLayer
 -------
 
-Install DBLayer 6.x (``infocyph/dblayer:^6.0``) and execute every statement
+Install DBLayer 6.x (``infocyph/dblayer:^6.2``) and execute every statement
 returned by ``QueueSchema::statements($driver)`` in an application migration.
 Supported canonical drivers are ``mysql``, ``mariadb``, ``pgsql``, ``mssql``,
 and ``sqlite``. MySQL and MariaDB are independent DBLayer drivers even though
