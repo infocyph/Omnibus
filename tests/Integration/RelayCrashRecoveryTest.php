@@ -19,7 +19,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * @param callable():void $operation
+ * @param callable():never $operation
  * @throws RuntimeException
  */
 function omnibusRelayCrashProbe(callable $operation): void
@@ -31,13 +31,6 @@ function omnibusRelayCrashProbe(callable $operation): void
     if ($pid === 0) {
         try {
             $operation();
-            $self = IntegrationEnvironment::processId();
-            if (!posix_kill($self, SIGKILL)) {
-                throw new RuntimeException('Unable to terminate relay crash probe.');
-            }
-            while (true) {
-                usleep(10_000);
-            }
         } catch (Throwable $failure) {
             fwrite(STDERR, $failure->getMessage() . PHP_EOL);
             exit(1);
@@ -50,6 +43,19 @@ function omnibusRelayCrashProbe(callable $operation): void
     expect($reaped)->toBe($pid)
         ->and(pcntl_wifsignaled($status))->toBeTrue()
         ->and(pcntl_wtermsig($status))->toBe(SIGKILL);
+}
+
+/** @throws RuntimeException */
+function omnibusRelayKillChild(): never
+{
+    $self = IntegrationEnvironment::processId();
+    if (!posix_kill($self, SIGKILL)) {
+        throw new RuntimeException('Unable to terminate relay crash probe.');
+    }
+
+    while (true) {
+        usleep(10_000);
+    }
 }
 
 test('atomic relay survives process loss and repeated delivery has one durable effect', function (): void {
@@ -74,7 +80,7 @@ test('atomic relay survives process loss and repeated delivery has one durable e
         unset($connection);
 
         foreach ([false, true] as $commit) {
-            omnibusRelayCrashProbe(static function () use ($config, $clock, $messageId, $commit): void {
+            omnibusRelayCrashProbe(static function () use ($config, $clock, $messageId, $commit): never {
                 $connection = new Connection(ConnectionConfig::fromArray($config));
                 $transport = new DBLayerTransport($connection, TestSerializer::make(), $clock);
                 $connection->begin();
@@ -90,6 +96,7 @@ test('atomic relay survives process loss and repeated delivery has one durable e
                 if ($commit) {
                     $connection->commit();
                 }
+                omnibusRelayKillChild();
             });
 
             $connection = new Connection(ConnectionConfig::fromArray($config));
@@ -102,7 +109,7 @@ test('atomic relay survives process loss and repeated delivery has one durable e
         }
 
         // Commit the effect but lose the process before acknowledging delivery.
-        omnibusRelayCrashProbe(static function () use ($config, $clock, $messageId): void {
+        omnibusRelayCrashProbe(static function () use ($config, $clock, $messageId): never {
             $connection = new Connection(ConnectionConfig::fromArray($config));
             $transport = new DBLayerTransport($connection, TestSerializer::make(), $clock);
             $reservations = [...$transport->receive('relay', visibilitySeconds: 1.0)];
@@ -110,6 +117,7 @@ test('atomic relay survives process loss and repeated delivery has one durable e
                 throw new RuntimeException('Missing initial durable relay delivery.');
             }
             $connection->insert('INSERT INTO relay_effects (id) VALUES (?)', [$messageId]);
+            omnibusRelayKillChild();
         });
 
         $clock->advance('+2 seconds');
