@@ -40,11 +40,13 @@ final readonly class CallbackStampCodec implements StampCodec
         $this->decoder = $decoder(...);
     }
 
+    #[\Override]
     public function alias(): string
     {
         return $this->name;
     }
 
+    #[\Override]
     public function decode(array $payload): Stamp
     {
         $stamp = ($this->decoder)($payload);
@@ -57,6 +59,7 @@ final readonly class CallbackStampCodec implements StampCodec
         return $stamp;
     }
 
+    #[\Override]
     public function encode(Stamp $stamp): array
     {
         if (!$stamp instanceof $this->stampType) {
@@ -69,6 +72,7 @@ final readonly class CallbackStampCodec implements StampCodec
     }
 
     /** @return class-string<T> */
+    #[\Override]
     public function type(): string
     {
         return $this->stampType;

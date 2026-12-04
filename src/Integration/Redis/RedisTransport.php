@@ -144,6 +144,7 @@ LUA;
         }
     }
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         [$id, $token] = ReservationReceipt::decode($reservation->receipt);
@@ -158,6 +159,7 @@ LUA;
         $this->assertChanged($changed, $reservation);
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         self::validateReceive($queue, $limit, $visibilitySeconds);
@@ -207,11 +209,13 @@ LUA;
         return $reservations;
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->acknowledge($reservation);
     }
 
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -231,6 +235,7 @@ LUA;
         $this->assertChanged($changed, $reservation);
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         $this->assertQueue($queue);
@@ -258,6 +263,7 @@ LUA;
         return $envelope;
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         $this->assertQueue($queue);

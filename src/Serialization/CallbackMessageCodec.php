@@ -43,11 +43,13 @@ final readonly class CallbackMessageCodec implements MessageCodec
         $this->decoder = $decoder(...);
     }
 
+    #[\Override]
     public function alias(): string
     {
         return $this->name;
     }
 
+    #[\Override]
     public function decode(array $payload): object
     {
         $message = ($this->decoder)($payload);
@@ -60,6 +62,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
         return $message;
     }
 
+    #[\Override]
     public function encode(object $message): array
     {
         if (!$message instanceof $this->messageType) {
@@ -72,6 +75,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
     }
 
     /** @return class-string<T> */
+    #[\Override]
     public function type(): string
     {
         return $this->messageType;

@@ -51,11 +51,13 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         $runwire?->registerConnection($connection);
     }
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->retryMutation(fn(): null => $this->deleteReservation($reservation, $this->connection));
     }
 
+    #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
         WorkflowStore $store,
@@ -85,6 +87,7 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         }
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         self::validateReceive($queue, $limit, $visibilitySeconds);
@@ -134,11 +137,13 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return $reservations;
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->acknowledge($reservation);
     }
 
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -157,6 +162,7 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         $this->assertChanged($changed, $reservation);
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);
@@ -184,6 +190,7 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return $envelope;
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         QueueName::assert($queue);
@@ -202,6 +209,7 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return (int) $count;
     }
 
+    #[\Override]
     public function supportsWorkflowStore(WorkflowStore $store): bool
     {
         return $store instanceof DBLayerWorkflowStore && $store->usesConnection($this->connection);

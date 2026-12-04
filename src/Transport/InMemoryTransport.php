@@ -34,11 +34,13 @@ final class InMemoryTransport implements Transport
 
     public function __construct(private readonly ClockInterface $clock) {}
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->forget($reservation);
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         QueueName::assert($queue);
@@ -89,11 +91,13 @@ final class InMemoryTransport implements Transport
         return $deliveries;
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->forget($reservation);
     }
 
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -108,6 +112,7 @@ final class InMemoryTransport implements Transport
         ];
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);
@@ -125,6 +130,7 @@ final class InMemoryTransport implements Transport
         return $envelope;
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         QueueName::assert($queue);

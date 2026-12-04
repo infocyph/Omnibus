@@ -27,12 +27,14 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         }
     }
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->inner->acknowledge($reservation);
         $this->record('queue.acknowledged', 1, $this->attributes($reservation->queue));
     }
 
+    #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
         WorkflowStore $store,
@@ -47,6 +49,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $transition;
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         $started = hrtime(true);
@@ -81,12 +84,14 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $reservations;
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->inner->reject($reservation);
         $this->record('queue.rejected', 1, $this->attributes($reservation->queue));
     }
 
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         $this->inner->release($reservation, $delaySeconds);
@@ -96,6 +101,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         ));
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         if (!$envelope->last(EnqueuedAtStamp::class) instanceof EnqueuedAtStamp) {
@@ -113,6 +119,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $sent;
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         $depth = $this->inner->size($queue);
@@ -121,6 +128,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $depth;
     }
 
+    #[\Override]
     public function supportsWorkflowStore(WorkflowStore $store): bool
     {
         return $this->inner instanceof AtomicWorkflowTransport

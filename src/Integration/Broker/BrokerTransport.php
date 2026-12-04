@@ -22,11 +22,13 @@ class BrokerTransport implements Transport
         private readonly EnvelopeSerializer $serializer,
     ) {}
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->backend->acknowledge($reservation->queue, $reservation->receipt);
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         QueueName::assert($queue);
@@ -78,11 +80,13 @@ class BrokerTransport implements Transport
         return $reservations;
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->backend->reject($reservation->queue, $reservation->receipt);
     }
 
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -95,6 +99,7 @@ class BrokerTransport implements Transport
         $this->backend->release($reservation->queue, $reservation->receipt, $delaySeconds);
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);
@@ -118,6 +123,7 @@ class BrokerTransport implements Transport
         return $envelope;
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         QueueName::assert($queue);
