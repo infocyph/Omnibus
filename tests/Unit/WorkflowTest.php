@@ -769,9 +769,10 @@ test('in-memory workflows reject duplicate message identities atomically', funct
     $first = $claims[0]->item->envelope->last(MessageIdStamp::class);
     $second = $claims[1]->item->envelope->last(MessageIdStamp::class);
 
-    expect($first)->toBeInstanceOf(MessageIdStamp::class)
-        ->and($second)->toBeInstanceOf(MessageIdStamp::class)
-        ->and($first->id)->not->toBe($second->id);
+    if (!$first instanceof MessageIdStamp || !$second instanceof MessageIdStamp) {
+        throw new RuntimeException('Both workflow claims must carry a message ID.');
+    }
+    expect($first->id)->not->toBe($second->id);
 });
 
 

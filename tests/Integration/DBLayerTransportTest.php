@@ -150,6 +150,7 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
     } finally {
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
+        /** @var int $status */
         if (is_file($ready)) {
             unlink($ready);
         }
@@ -171,11 +172,25 @@ function omnibusTransactionCounts(Connection $connection): array
     }
 
     return [
-        'total' => $stats['total'] ?? throw new RuntimeException('Missing transaction statistic: total.'),
-        'committed' => $stats['committed'] ?? throw new RuntimeException('Missing transaction statistic: committed.'),
-        'rolled_back' => $stats['rolled_back'] ?? throw new RuntimeException('Missing transaction statistic: rolled_back.'),
-        'deadlocks' => $stats['deadlocks'] ?? throw new RuntimeException('Missing transaction statistic: deadlocks.'),
+        'total' => omnibusTransactionCounter($stats, 'total'),
+        'committed' => omnibusTransactionCounter($stats, 'committed'),
+        'rolled_back' => omnibusTransactionCounter($stats, 'rolled_back'),
+        'deadlocks' => omnibusTransactionCounter($stats, 'deadlocks'),
     ];
+}
+
+/**
+ * @param array<string, mixed> $stats
+ * @throws RuntimeException
+ */
+function omnibusTransactionCounter(array $stats, string $key): int
+{
+    $value = $stats[$key] ?? null;
+    if (!is_int($value)) {
+        throw new RuntimeException('Missing or invalid transaction statistic: ' . $key);
+    }
+
+    return $value;
 }
 
 /**

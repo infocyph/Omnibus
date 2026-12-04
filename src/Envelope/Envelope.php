@@ -30,7 +30,6 @@ final readonly class Envelope
      * @template T of Stamp
      * @param class-string<T> $type
      * @return list<T>
-     * @throws \InvalidArgumentException
      */
     public function all(string $type): array
     {
@@ -48,7 +47,6 @@ final readonly class Envelope
      * @template T of Stamp
      * @param class-string<T> $type
      * @return T|null
-     * @throws \InvalidArgumentException
      */
     public function last(string $type): ?Stamp
     {
