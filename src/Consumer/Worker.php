@@ -15,7 +15,7 @@ final class Worker
 
     private ?bool $previousAsyncSignals = null;
 
-    /** @var array<int,callable|int> */
+    /** @var array<int,callable|int|string> */
     private array $previousSignalHandlers = [];
 
     private bool $stopRequested = false;
@@ -122,7 +122,7 @@ final class Worker
         }
 
         $spread = $seconds * $ratio;
-        $random = random_int(0, 1_000_000) / 1_000_000.0;
+        $random = (float) random_int(0, 1_000_000) / 1_000_000.0;
 
         return max(0.0, $seconds - $spread + (2.0 * $spread * $random));
     }

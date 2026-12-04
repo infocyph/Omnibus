@@ -611,7 +611,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     $runtime = omnibusRunwireRuntime();
     $one = RequestContext::create($runtime);
     $two = RequestContext::create($runtime);
-    /** @var WeakMap<Fiber<mixed, mixed, mixed, mixed>, RunwireExecutionContext> $contexts */
+    /** @var WeakMap<Fiber, RunwireExecutionContext> $contexts */
     $contexts = new WeakMap();
     $binding = new RunwireBinding();
     $binding->setRunwireContextProvider(static function () use ($contexts): ?\Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext {

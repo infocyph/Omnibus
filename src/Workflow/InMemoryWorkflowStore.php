@@ -166,11 +166,10 @@ final class InMemoryWorkflowStore implements WorkflowStore
         $entry['status'] = WorkflowItemStatus::Failed;
         $entry['claim_token'] = null;
         $entry['claim_until'] = null;
-        $cancelled = 0;
         if ($workflow['kind'] === 'chain') {
             foreach ($workflow['items'] as &$candidate) {
-                if ($candidate['item']->index > $index && self::cancelActiveEntry($candidate)) {
-                    $cancelled++;
+                if ($candidate['item']->index > $index) {
+                    self::cancelActiveEntry($candidate);
                 }
             }
             unset($candidate);
@@ -379,7 +378,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
             throw new \OutOfBoundsException(sprintf('Workflow index %d does not exist.', $index));
         }
 
-        return $workflow['items'][$index];
+        $entry = &$workflow['items'][$index];
+
+        return $entry;
     }
 
     /**
@@ -417,7 +418,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
             throw new WorkflowNotFound(sprintf('Workflow "%s" was not found.', $id));
         }
 
-        return $this->workflows[$id];
+        $workflow = &$this->workflows[$id];
+
+        return $workflow;
     }
 
     /**

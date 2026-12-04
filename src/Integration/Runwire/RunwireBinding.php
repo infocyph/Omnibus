@@ -27,7 +27,7 @@ final class RunwireBinding
 
     /**
      * @var WeakMap<
-     *   Fiber<mixed, mixed, mixed, mixed>,
+     *   Fiber,
      *   array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null}
      * >|null
      */
@@ -393,7 +393,7 @@ final class RunwireBinding
     }
 
     /**
-     * @param Fiber<mixed, mixed, mixed, mixed>|null $fiber
+     * @param Fiber|null $fiber
      * @param array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null}|null $context
      */
     private function setContext(?Fiber $fiber, ?array $context): void

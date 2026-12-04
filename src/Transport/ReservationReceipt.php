@@ -6,7 +6,10 @@ namespace Infocyph\Omnibus\Transport;
 
 final class ReservationReceipt
 {
-    /** @return array{string,string} */
+    /**
+     * @return array{string,string}
+     * @throws InvalidReservation When the receipt cannot be decoded.
+     */
     public static function decode(string $receipt): array
     {
         if ($receipt === '' || strlen($receipt) > 1_024) {
@@ -41,6 +44,10 @@ final class ReservationReceipt
         return [$parts[0], $parts[1]];
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     * @throws \JsonException When the identifiers cannot be encoded.
+     */
     public static function encode(string $id, string $token): string
     {
         if (

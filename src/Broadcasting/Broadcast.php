@@ -11,6 +11,8 @@ final readonly class Broadcast
     /**
      * @param list<Channel> $channels
      * @param array<string, mixed> $payload
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     * @throws \LengthException When the broadcast exceeds its byte limit.
      */
     public function __construct(
         public string $event,
@@ -50,6 +52,9 @@ final readonly class Broadcast
         self::validatePayload($payload);
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     private static function validateChannel(mixed $channel): void
     {
         if (!$channel instanceof Channel) {
@@ -57,6 +62,9 @@ final readonly class Broadcast
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     private static function validatePayload(mixed $value): void
     {
         if (

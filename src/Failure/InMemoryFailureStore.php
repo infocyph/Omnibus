@@ -44,6 +44,9 @@ final class InMemoryFailureStore implements FailureStore
         ];
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     #[\Override]
     public function all(int $limit = 100): array
     {
@@ -54,6 +57,12 @@ final class InMemoryFailureStore implements FailureStore
         return array_slice(array_values($this->failures), 0, $limit);
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     * @throws FailureNotFound When the requested failure does not exist.
+     * @throws FailureRetryClaimUnavailable When another retry owns the failure.
+     * @throws \Exception When generating a claim token fails.
+     */
     #[\Override]
     public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
     {
@@ -167,6 +176,9 @@ final class InMemoryFailureStore implements FailureStore
         return $this->remove($id);
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     private static function validateLease(float $leaseSeconds): void
     {
         if (!is_finite($leaseSeconds) || $leaseSeconds <= 0.0) {

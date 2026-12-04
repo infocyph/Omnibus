@@ -59,7 +59,7 @@ final readonly class ExponentialRetryStrategy implements RetryStrategy
             return $base;
         }
 
-        $factor = random_int(-1_000_000, 1_000_000) / 1_000_000.0;
+        $factor = (float) random_int(-1_000_000, 1_000_000) / 1_000_000.0;
         $jittered = $base + ($base * $this->jitterRatio * $factor);
 
         return max(0.0, min($this->maximumDelaySeconds, $jittered));

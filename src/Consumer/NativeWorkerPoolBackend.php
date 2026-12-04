@@ -18,7 +18,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
     private ?bool $previousAsyncSignals = null;
 
-    /** @var array<int,callable|int> */
+    /** @var array<int,callable|int|string> */
     private array $previousSignalHandlers = [];
 
     private ?float $shutdownDeadline = null;
