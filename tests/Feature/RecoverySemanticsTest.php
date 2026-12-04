@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Dispatch\AfterResponseDispatcher;
 use Infocyph\Omnibus\Dispatch\AfterResponseRuntime;
@@ -34,6 +37,8 @@ use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use LogicException;
+use RuntimeException;
 
 function omnibusRecoveryRuntime(): RuntimeContext
 {
@@ -138,6 +143,7 @@ test('ambiguous failed-message retry keeps its claim until expiry', function ():
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -168,6 +174,7 @@ test('ambiguous workflow dispatch retains the attempted claim but releases unatt
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -212,6 +219,7 @@ test('workflow confirmation failures release only unattempted dispatch claims im
 
         public function __construct(private readonly InMemoryWorkflowStore $store) {}
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -254,6 +262,7 @@ test('ambiguous unique send holds the detached lease until its TTL expires', fun
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -323,6 +332,7 @@ test('after-response work does not retain the originating Runwire request', func
             $this->callbacks = &$callbacks;
         }
 
+        #[\Override]
         public function defer(callable $callback): void
         {
             $this->callbacks[] = $callback;
@@ -333,6 +343,7 @@ test('after-response work does not retain the originating Runwire request', func
 
         public function __construct(private readonly RunwireBinding $binding) {}
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
