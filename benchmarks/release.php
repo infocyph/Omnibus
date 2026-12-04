@@ -96,7 +96,7 @@ function percentile(array $values, float $fraction): ?float
     }
     sort($values, SORT_NUMERIC);
 
-    return $values[max(0, (int) ceil(count($values) * $fraction) - 1)];
+    return $values[max(0, (int) ceil((float) count($values) * $fraction) - 1)];
 }
 
 /**
@@ -125,12 +125,12 @@ function workload(
     int $warmup = 0,
 ): array {
     $failed = $attempted - $successful;
-    $average = $latencies === [] ? null : array_sum($latencies) / count($latencies);
+    $average = $latencies === [] ? null : array_sum($latencies) / (float) count($latencies);
 
     return [
         'name' => $name,
         'type' => $type,
-        'metadata' => ['source_revision' => getenv('OMNIBUS_BENCHMARK_REVISION') ?: 'unlabeled'] + $metadata,
+        'metadata' => ['source_revision' => benchmarkSetting(getenv('OMNIBUS_BENCHMARK_REVISION'), 'unlabeled')] + $metadata,
         'repetitions' => max(1, $attempted),
         'warmup_operations' => $warmup,
         'duration_seconds' => $seconds,
@@ -140,7 +140,7 @@ function workload(
             'successful_operations' => $successful,
             'failed_operations' => $failed,
             'timeouts' => $timeouts,
-            'successful_rpm' => $seconds > 0.0 ? $successful / $seconds * 60 : 0.0,
+            'successful_rpm' => $seconds > 0.0 ? (float) $successful / $seconds * 60.0 : 0.0,
             'error_rate' => $attempted > 0 ? $failed / $attempted : 0.0,
             'latency_ms' => [
                 'minimum' => $latencies === [] ? null : min($latencies),
@@ -161,7 +161,10 @@ function workload(
     ];
 }
 
-/** @return array{resource:resource,port:int} */
+/**
+ * @return array{resource:resource,port:int}
+ * @throws RuntimeException When a benchmark port cannot be reserved or resolved.
+ */
 function reservePort(): array
 {
     $socket = stream_socket_server('tcp://127.0.0.1:0', $code, $error);
@@ -240,6 +243,8 @@ function benchmarkHostNumber(mixed $value): float
  *         cpu:array<string,float|null>,memory:array<string,float|null>,
  *         stability:array{status:string,spread_percent:float}}
  * }
+ * @throws RuntimeException When a client fails or returns malformed measurements.
+ * @throws JsonException When client JSON cannot be encoded or decoded.
  */
 function concurrentHttp(string $name, string $url, int $concurrency, int $status, array $body): array
 {
@@ -247,7 +252,7 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
     $started = hrtime(true);
     for ($i = 0; $i < $concurrency; $i++) {
         $process = proc_open([
-            PHP_BINARY, __FILE__, 'http-client', $url, (string) (getenv('OMNIBUS_BENCHMARK_REQUESTS_PER_CLIENT') ?: '100'), (string) $status,
+            PHP_BINARY, __FILE__, 'http-client', $url, benchmarkSetting(getenv('OMNIBUS_BENCHMARK_REQUESTS_PER_CLIENT'), '100'), (string) $status,
             json_encode($body, JSON_THROW_ON_ERROR),
         ], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
@@ -270,10 +275,10 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
     return workload($name, 'http', $concurrency, $attempted, $successful, $timeouts, $seconds, $latencies, [
         'expected_http_status' => $status,
         'validated_output' => true,
-        'server_implementation' => (int) (getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS') ?: 1) > 1
+        'server_implementation' => (int) benchmarkSetting(getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS'), '1') > 1
             ? 'php-cli-built-in-multiworker'
             : 'php-cli-built-in-single-worker',
-        'server_workers' => (int) (getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS') ?: 1),
+        'server_workers' => (int) benchmarkSetting(getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS'), '1'),
         'client_processes' => $concurrency,
         'router_reconstructs_bus_per_request' => true,
     ], 25);
@@ -282,6 +287,8 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
 /**
  * @param array<array-key,mixed> $expected
  * @return array<string,mixed>
+ * @throws RuntimeException When monitoring fails or reports invalid data.
+ * @throws JsonException When client or monitor JSON is malformed.
  */
 function observedHttp(
     string $name,
@@ -334,18 +341,18 @@ function observedHttp(
             throw new RuntimeException('Invalid host sampling report.');
         }
         $success = $workload['result']['successful_operations'];
-        $cpuPerSuccess = $success > 0 ? $cpu / $success : null;
+        $cpuPerSuccess = $success > 0 ? $cpu / (float) $success : null;
         $workload['metadata']['host_processes_peak'] = $peak;
         $workload['metadata']['host_cpu_seconds_per_success'] = $cpuPerSuccess;
         $workload['metadata']['host_sampling_interval_ms'] = $interval;
         $workload['result']['cpu'] = [
-            'average_percent' => $cpu / $elapsed * 100,
+            'average_percent' => $cpu / $elapsed * 100.0,
             'peak_percent' => null,
             'seconds_per_successful_operation' => $cpuPerSuccess,
         ];
         $workload['result']['memory'] = [
-            'average_mb' => $averageRss / 1_048_576,
-            'peak_mb' => $peakRss / 1_048_576,
+            'average_mb' => $averageRss / 1_048_576.0,
+            'peak_mb' => $peakRss / 1_048_576.0,
             'growth_mb' => max(0.0, $growthRss) / 1_048_576.0,
         ];
 
@@ -378,7 +385,12 @@ function waitForBenchmarkHost(int $port): void
     throw new RuntimeException('Benchmark host did not become ready.');
 }
 
-/** @return list<array<string,mixed>> */
+/**
+ * @return list<array<string,mixed>>
+ * @throws RuntimeException When the host or client validation fails.
+ * @throws InvalidArgumentException When the configured worker count is invalid.
+ * @throws JsonException When benchmark JSON cannot be processed.
+ */
 function httpBaselines(): array
 {
     $reservation = reservePort();
@@ -388,7 +400,7 @@ function httpBaselines(): array
     if (!is_string($log)) {
         throw new RuntimeException('Unable to allocate benchmark host log.');
     }
-    $workerCount = filter_var(getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS') ?: 1, FILTER_VALIDATE_INT);
+    $workerCount = filter_var(benchmarkSetting(getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS'), '1'), FILTER_VALIDATE_INT);
     if (!is_int($workerCount) || $workerCount < 1 || $workerCount > 16) {
         throw new InvalidArgumentException('HTTP benchmark worker count must be between 1 and 16.');
     }
@@ -482,16 +494,16 @@ function durableBaselines(): array
         $handled = 0;
         $started = hrtime(true);
         while ($handled < 2_000) {
-            $transport = $transports[intdiv($handled, 100) % 2];
+            $transport = $transports[intdiv($handled, 100) % 2 === 0 ? 0 : 1];
             $batchStarted = hrtime(true);
-            $reservations = [...$transport->receive('release', 100, 30.0)];
+            $reservations = iterator_to_array($transport->receive('release', 100, 30.0), false);
             if ($reservations === []) {
                 throw new RuntimeException('Durable benchmark stalled.');
             }
             $batchMs = (hrtime(true) - $batchStarted) / 1_000_000;
             foreach ($reservations as $reservation) {
                 $transport->acknowledge($reservation);
-                $latencies[] = $batchMs / count($reservations);
+                $latencies[] = $batchMs / (float) count($reservations);
                 $handled++;
             }
         }
@@ -512,6 +524,11 @@ function durableBaselines(): array
             unlink($path);
         }
     }
+}
+
+function benchmarkSetting(string|false $value, string $default): string
+{
+    return $value === false || $value === '' || $value === '0' ? $default : $value;
 }
 
 function cpuModel(): string
@@ -538,17 +555,17 @@ $document = [
         'php_sapi' => PHP_SAPI,
         'operating_system' => php_uname('s') . ' ' . php_uname('r'),
         'cpu_model' => cpuModel(),
-        'memory_limit' => ini_get('memory_limit') ?: 'unknown',
+        'memory_limit' => benchmarkSetting(ini_get('memory_limit'), 'unknown'),
         'opcache' => extension_loaded('Zend OPcache') ? (string) ini_get('opcache.enable_cli') : false,
-        'jit' => (string) (ini_get('opcache.jit') ?: 'off'),
+        'jit' => benchmarkSetting(ini_get('opcache.jit'), 'off'),
         'xdebug' => extension_loaded('xdebug'),
         'extensions' => get_loaded_extensions(),
         'runner' => getenv('GITHUB_ACTIONS') === 'true' ? 'github-actions' : 'local',
-        'runner_environment' => getenv('RUNNER_ENVIRONMENT') ?: 'local',
-        'release' => getenv('OMNIBUS_BENCHMARK_RELEASE') ?: 'unlabeled',
-        'source_revision' => getenv('OMNIBUS_BENCHMARK_REVISION') ?: 'unlabeled',
+        'runner_environment' => benchmarkSetting(getenv('RUNNER_ENVIRONMENT'), 'local'),
+        'release' => benchmarkSetting(getenv('OMNIBUS_BENCHMARK_RELEASE'), 'unlabeled'),
+        'source_revision' => benchmarkSetting(getenv('OMNIBUS_BENCHMARK_REVISION'), 'unlabeled'),
         'http_server_implementation' => 'php-cli-built-in-multiworker-when-configured',
-        'http_server_workers' => (int) (getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS') ?: 1),
+        'http_server_workers' => (int) benchmarkSetting(getenv('OMNIBUS_BENCHMARK_HTTP_WORKERS'), '1'),
     ],
     'workloads' => [...httpBaselines(), ...durableBaselines()],
 ];
