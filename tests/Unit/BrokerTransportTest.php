@@ -2,17 +2,21 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
 use Infocyph\Omnibus\Envelope\DelayStamp;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Integration\AMQP\AmqpTransport;
-use Infocyph\Omnibus\Integration\Broker\BrokerCapabilities;
 use Infocyph\Omnibus\Integration\Broker\BrokerBackend;
+use Infocyph\Omnibus\Integration\Broker\BrokerCapabilities;
 use Infocyph\Omnibus\Integration\Broker\BrokerDelivery;
 use Infocyph\Omnibus\Integration\Broker\BrokerTransport;
 use Infocyph\Omnibus\Integration\Broker\UnsupportedBrokerCapability;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingBrokerBackend;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use InvalidArgumentException;
+use UnexpectedValueException;
 
 test('broker transport preserves native batch and settlement boundaries', function (): void {
     $backend = new RecordingBrokerBackend(new BrokerCapabilities(true, true, false, 10));
