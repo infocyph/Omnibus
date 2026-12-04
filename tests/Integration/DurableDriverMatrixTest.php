@@ -14,16 +14,21 @@ use Infocyph\Omnibus\Consumer\DirectExecutionScope;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
+use Infocyph\Omnibus\Integration\DBLayer\AfterCommitDispatcher;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerFailureStore;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerTransport;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerWorkflowStore;
 use Infocyph\Omnibus\Integration\DBLayer\QueueSchema;
 use Infocyph\Omnibus\Integration\DBLayer\SqlIdentifier;
+use Infocyph\Omnibus\MessageBus;
+use Infocyph\Omnibus\Routing\Route;
+use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Tests\Fixtures\BinaryEnvelopeSerializer;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use Infocyph\Omnibus\Transport\TransportRegistry;
 use Infocyph\Omnibus\Workflow\WorkflowCoordinator;
 use Infocyph\Omnibus\Workflow\WorkflowExecutionScope;
 use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
@@ -269,6 +274,109 @@ if ($omnibusServiceDrivers !== []) {
             }
             $connection->resetRuntimeStateForReuse();
             $connection->disconnect();
+        }
+    })->with($omnibusServiceDrivers);
+}
+
+if ($omnibusServiceDrivers !== []) {
+    test('relay rollback follows the actual database connection owner', function (string $driver): void {
+        $config = omnibusServiceDatabase($driver);
+        if ($config === null) {
+            throw new RuntimeException('Missing relay ownership database configuration.');
+        }
+
+        $owner = new Connection(ConnectionConfig::fromArray($config));
+        $independent = new Connection(ConnectionConfig::fromArray($config));
+        $tables = ['omnibus_relay_messages', 'omnibus_relay_failures', 'omnibus_relay_workflows', 'omnibus_relay_items'];
+        $outbox = 'omnibus_relay_outbox';
+        foreach ([$outbox, ...array_reverse($tables)] as $table) {
+            $owner->statement(sprintf('DROP TABLE IF EXISTS %s', $table));
+        }
+
+        try {
+            foreach (QueueSchema::statements($driver, ...$tables) as $statement) {
+                $owner->statement($statement);
+            }
+            $owner->statement('CREATE TABLE omnibus_relay_outbox (id INTEGER PRIMARY KEY, sent INTEGER NOT NULL)');
+            $owner->insert('INSERT INTO omnibus_relay_outbox (id, sent) VALUES (?, ?)', [1, 0]);
+            $serializer = TestSerializer::make();
+            $sameTransport = new DBLayerTransport($owner, $serializer, table: $tables[0]);
+            $independentTransport = new DBLayerTransport($independent, $serializer, table: $tables[0]);
+            $sameBus = new MessageBus(
+                new RouteMap([TestCommand::class => new Route('relay', 'same-owner')]),
+                new TransportRegistry(['relay' => $sameTransport]),
+            );
+            $independentBus = new MessageBus(
+                new RouteMap([TestCommand::class => new Route('relay', 'independent-owner')]),
+                new TransportRegistry(['relay' => $independentTransport]),
+            );
+
+            // Queue and outbox share a transaction owner: both writes roll back.
+            $owner->begin();
+            try {
+                $sameBus->dispatch(new TestCommand('same-owner rollback'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+                expect($sameTransport->size('same-owner'))->toBe(1);
+            } finally {
+                $owner->rollBack();
+            }
+            expect($independentTransport->size('same-owner'))->toBe(0)
+                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(0);
+
+            // Positive control: an independent connection commits its own publication.
+            $owner->begin();
+            try {
+                $independentBus->dispatch(new TestCommand('independent-owner publication'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+            } finally {
+                $owner->rollBack();
+            }
+            expect($independentTransport->size('independent-owner'))->toBe(1)
+                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(0);
+
+            // Explicitly borrow the outbox transaction for deferred publication.
+            $dispatcher = new AfterCommitDispatcher($owner, $independentBus);
+            $owner->begin();
+            try {
+                $dispatcher->dispatch(new TestCommand('deferred rollback'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+                expect($independentTransport->size('independent-owner'))->toBe(1);
+            } finally {
+                $owner->rollBack();
+            }
+            expect($independentTransport->size('independent-owner'))->toBe(1)
+                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(0);
+
+            $owner->transaction(function () use ($owner, $dispatcher, $independentTransport): void {
+                $dispatcher->dispatch(new TestCommand('deferred commit'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+                expect($independentTransport->size('independent-owner'))->toBe(1);
+            });
+            expect($independentTransport->size('independent-owner'))->toBe(2)
+                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(1);
+
+            $reservations = [...$independentTransport->receive('independent-owner', 2)];
+            expect($reservations)->toHaveCount(2);
+            $values = [];
+            foreach ($reservations as $reservation) {
+                $message = $reservation->envelope()->message;
+                if (!$message instanceof TestCommand) {
+                    throw new RuntimeException('Unexpected relay message.');
+                }
+                $values[] = $message->value;
+                $independentTransport->acknowledge($reservation);
+            }
+            sort($values);
+            expect($values)->toBe(['deferred commit', 'independent-owner publication'])
+                ->and($independentTransport->size('independent-owner'))->toBe(0);
+        } finally {
+            $independent->resetRuntimeStateForReuse();
+            $independent->disconnect();
+            foreach ([$outbox, ...array_reverse($tables)] as $table) {
+                $owner->statement(sprintf('DROP TABLE IF EXISTS %s', $table));
+            }
+            $owner->resetRuntimeStateForReuse();
+            $owner->disconnect();
         }
     })->with($omnibusServiceDrivers);
 }
