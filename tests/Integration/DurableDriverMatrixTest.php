@@ -300,8 +300,9 @@ if ($omnibusServiceDrivers !== []) {
             $owner->statement('CREATE TABLE omnibus_relay_outbox (id INTEGER PRIMARY KEY, sent INTEGER NOT NULL)');
             $owner->insert('INSERT INTO omnibus_relay_outbox (id, sent) VALUES (?, ?)', [1, 0]);
             $serializer = TestSerializer::make();
-            $sameTransport = new DBLayerTransport($owner, $serializer, table: $tables[0]);
-            $independentTransport = new DBLayerTransport($independent, $serializer, table: $tables[0]);
+            $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+            $sameTransport = new DBLayerTransport($owner, $serializer, $clock, $tables[0]);
+            $independentTransport = new DBLayerTransport($independent, $serializer, $clock, $tables[0]);
             $sameBus = new MessageBus(
                 new RouteMap([TestCommand::class => new Route('relay', 'same-owner')]),
                 new TransportRegistry(['relay' => $sameTransport]),
@@ -321,7 +322,7 @@ if ($omnibusServiceDrivers !== []) {
                 $owner->rollBack();
             }
             expect($independentTransport->size('same-owner'))->toBe(0)
-                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(0);
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([0, '0']);
 
             // Positive control: an independent connection commits its own publication.
             $owner->begin();
@@ -332,7 +333,7 @@ if ($omnibusServiceDrivers !== []) {
                 $owner->rollBack();
             }
             expect($independentTransport->size('independent-owner'))->toBe(1)
-                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(0);
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([0, '0']);
 
             // Explicitly borrow the outbox transaction for deferred publication.
             $dispatcher = new AfterCommitDispatcher($owner, $independentBus);
@@ -345,7 +346,7 @@ if ($omnibusServiceDrivers !== []) {
                 $owner->rollBack();
             }
             expect($independentTransport->size('independent-owner'))->toBe(1)
-                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(0);
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([0, '0']);
 
             $owner->transaction(function () use ($owner, $dispatcher, $independentTransport): void {
                 $dispatcher->dispatch(new TestCommand('deferred commit'));
@@ -353,7 +354,7 @@ if ($omnibusServiceDrivers !== []) {
                 expect($independentTransport->size('independent-owner'))->toBe(1);
             });
             expect($independentTransport->size('independent-owner'))->toBe(2)
-                ->and((int) $owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBe(1);
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([1, '1']);
 
             $reservations = [...$independentTransport->receive('independent-owner', 2)];
             expect($reservations)->toHaveCount(2);
