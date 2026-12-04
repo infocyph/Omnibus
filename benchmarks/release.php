@@ -21,13 +21,85 @@ final readonly class ReleaseDurableMessage
     public function __construct(public int $sequence) {}
 }
 
-/** @return array{status:int,latency:float,body:array<mixed>|null} */
+/**
+ * Accept only the benchmark's loopback HTTP routes; reconstruct the URL from validated values.
+ *
+ * @psalm-taint-escape ssrf
+ * @psalm-taint-escape file
+ * @throws InvalidArgumentException
+ */
+function benchmarkLoopbackUrl(string $url): string
+{
+    if (preg_match('~\\Ahttp://127\\.0\\.0\\.1:([1-9][0-9]{0,4})(/|/failure)\\z~D', $url, $matches) !== 1
+        || (int) $matches[1] > 65535) {
+        throw new InvalidArgumentException('Expected a loopback benchmark URL.');
+    }
+
+    return 'http://127.0.0.1:' . (int) $matches[1] . ($matches[2] === '/failure' ? '/failure' : '/');
+}
+
+/**
+ * @psalm-taint-escape shell
+ * @throws InvalidArgumentException
+ */
+function benchmarkRequestCount(string $value): string
+{
+    $count = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000000]]);
+    if (!is_int($count)) {
+        throw new InvalidArgumentException('Invalid HTTP benchmark request count.');
+    }
+
+    return (string) $count;
+}
+
+/**
+ * Match the two supported evidence destinations and reconstruct their paths.
+ * Reject symlink directories and output files.
+ *
+ * @psalm-taint-escape file
+ * @throws InvalidArgumentException
+ * @throws RuntimeException
+ */
+function benchmarkOutputPath(string $requested): string
+{
+    if ($requested === 'build/benchmark-result.json') {
+        $directory = dirname(__DIR__) . '/build';
+        $name = 'benchmark-result.json';
+        if (!is_dir($directory) && !mkdir($directory, 0777, true) && !is_dir($directory)) {
+            throw new RuntimeException('Unable to create benchmark output directory.');
+        }
+    } elseif (preg_match('~\\A\\.\\./results/(baseline|dependency-only|candidate-unbound|candidate-host-only|candidate-bound)-([1-7])\\.json\\z~D', $requested, $matches) === 1) {
+        $directory = dirname(__DIR__, 2) . '/results';
+        $variant = match ($matches[1]) {
+            'baseline' => 'baseline',
+            'dependency-only' => 'dependency-only',
+            'candidate-unbound' => 'candidate-unbound',
+            'candidate-host-only' => 'candidate-host-only',
+            default => 'candidate-bound',
+        };
+        $name = $variant . '-' . (int) $matches[2] . '.json';
+    } else {
+        throw new InvalidArgumentException('Expected build/benchmark-result.json or a matched results trial path.');
+    }
+    $path = $directory . '/' . $name;
+    if (!is_dir($directory) || is_link($directory) || is_link($path)) {
+        throw new RuntimeException('Unsafe benchmark evidence destination.');
+    }
+
+    return $path;
+}
+
+/**
+ * @return array{status:int,latency:float,body:array<mixed>|null}
+ * @throws InvalidArgumentException
+ */
 function httpRequest(string $url): array
 {
+    $url = benchmarkLoopbackUrl($url);
     $started = hrtime(true);
     http_clear_last_response_headers();
     $body = file_get_contents($url, false, stream_context_create([
-        'http' => ['ignore_errors' => true, 'timeout' => 5.0],
+        'http' => ['ignore_errors' => true, 'timeout' => 5.0, 'follow_location' => 0, 'max_redirects' => 0],
     ]));
     $status = 0;
     foreach (http_get_last_response_headers() ?? [] as $header) {
@@ -50,6 +122,7 @@ function httpRequest(string $url): array
 /**
  * @param array<array-key, mixed> $body
  * @return array{attempted:int,successful:int,timeouts:int,latencies:list<float>}
+ * @throws InvalidArgumentException
  */
 function httpClient(string $url, int $requests, int $status, array $body): array
 {
@@ -245,6 +318,7 @@ function benchmarkHostNumber(mixed $value): float
  * }
  * @throws RuntimeException When a client fails or returns malformed measurements.
  * @throws JsonException When client JSON cannot be encoded or decoded.
+ * @throws InvalidArgumentException When the HTTP benchmark request count is invalid.
  */
 function concurrentHttp(string $name, string $url, int $concurrency, int $status, array $body): array
 {
@@ -252,7 +326,7 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
     $started = hrtime(true);
     for ($i = 0; $i < $concurrency; $i++) {
         $process = proc_open([
-            PHP_BINARY, __FILE__, 'http-client', $url, benchmarkSetting(getenv('OMNIBUS_BENCHMARK_REQUESTS_PER_CLIENT'), '100'), (string) $status,
+            PHP_BINARY, __FILE__, 'http-client', $url, benchmarkRequestCount(benchmarkSetting(getenv('OMNIBUS_BENCHMARK_REQUESTS_PER_CLIENT'), '100')), (string) $status,
             json_encode($body, JSON_THROW_ON_ERROR),
         ], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
@@ -560,10 +634,7 @@ function cpuModel(): string
     return php_uname('m');
 }
 
-$output = $argv[1] ?? 'build/benchmark-result.json';
-if (!is_dir(dirname($output)) && !mkdir(dirname($output), 0777, true) && !is_dir(dirname($output))) {
-    throw new RuntimeException('Unable to create benchmark output directory.');
-}
+$output = benchmarkOutputPath($argv[1] ?? 'build/benchmark-result.json');
 $document = [
     'schema_version' => 1,
     'generated_at' => (new DateTimeImmutable())->format(DATE_ATOM),

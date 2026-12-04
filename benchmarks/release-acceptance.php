@@ -32,7 +32,32 @@ function benchmarkNumber(mixed $value, string $message): float
     return (float) $value;
 }
 
-$directory = $argv[1] ?? '';
+/**
+ * Accept only the matched evidence directory or the isolated self-test directory.
+ *
+ * @psalm-taint-escape file
+ * @throws InvalidArgumentException
+ */
+function benchmarkEvidenceDirectory(string $requested): string
+{
+    $temp = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR);
+    if ($requested === 'results') {
+        $directory = dirname(__DIR__, 2) . '/results';
+    } elseif (str_starts_with($requested, $temp . '/')
+        && preg_match('/\\Aomnibus-release-selftest-[a-f0-9]{16}\\z/D', basename($requested)) === 1
+        && dirname($requested) === $temp) {
+        $directory = $temp . '/' . basename($requested);
+    } else {
+        throw new InvalidArgumentException('Expected a matched results or isolated self-test directory.');
+    }
+    if (!is_dir($directory) || is_link($directory)) {
+        throw new InvalidArgumentException('Unsafe benchmark evidence directory.');
+    }
+
+    return $directory;
+}
+
+$directory = benchmarkEvidenceDirectory($argv[1] ?? '');
 $mode = $argv[2] ?? 'dedicated';
 if (!in_array($mode, ['dedicated', 'hosted'], true)) {
     throw new InvalidArgumentException('Expected dedicated or hosted benchmark mode.');
@@ -61,6 +86,9 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
     $trials = [];
     $workloadSamples = [];
     foreach ($files as $file) {
+        if (is_link($file) || !is_file($file)) {
+            throw new RuntimeException('Unsafe benchmark evidence file: ' . $file);
+        }
         $json = file_get_contents($file);
         if ($json === false) {
             throw new RuntimeException('Cannot read benchmark evidence: ' . $file);
