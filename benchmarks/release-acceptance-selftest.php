@@ -256,7 +256,8 @@ try {
 
     fwrite(STDOUT, 'Release validator self-test: passed (runner-mode separation, malformed evidence, scoped binding cost, and unbound throughput regression).' . PHP_EOL);
 } finally {
-    foreach (glob($directory . '/*') ?: [] as $file) {
+    $files = glob($directory . '/*');
+    foreach ($files === false ? [] : $files as $file) {
         unlink($file);
     }
     rmdir($directory);

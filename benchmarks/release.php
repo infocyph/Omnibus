@@ -25,11 +25,12 @@ final readonly class ReleaseDurableMessage
 function httpRequest(string $url): array
 {
     $started = hrtime(true);
+    http_clear_last_response_headers();
     $body = file_get_contents($url, false, stream_context_create([
         'http' => ['ignore_errors' => true, 'timeout' => 5.0],
     ]));
     $status = 0;
-    foreach ($http_response_header ?? [] as $header) {
+    foreach (http_get_last_response_headers() ?? [] as $header) {
         if (preg_match('/^HTTP\/\S+\s+(\d{3})\b/', $header, $match) === 1) {
             $status = (int) $match[1];
 
@@ -37,14 +38,19 @@ function httpRequest(string $url): array
         }
     }
 
+    $decoded = is_string($body) ? json_decode($body, true) : null;
+
     return [
         'status' => $status,
         'latency' => (hrtime(true) - $started) / 1_000_000,
-        'body' => is_string($body) ? json_decode($body, true) : null,
+        'body' => is_array($decoded) ? $decoded : null,
     ];
 }
 
-/** @return array{attempted:int,successful:int,timeouts:int,latencies:list<float>} */
+/**
+ * @param array<array-key, mixed> $body
+ * @return array{attempted:int,successful:int,timeouts:int,latencies:list<float>}
+ */
 function httpClient(string $url, int $requests, int $status, array $body): array
 {
     $successful = $timeouts = 0;
@@ -68,11 +74,15 @@ function httpClient(string $url, int $requests, int $status, array $body): array
 }
 
 if (($argv[1] ?? '') === 'http-client') {
+    $expectedBody = json_decode($argv[5], true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($expectedBody)) {
+        throw new InvalidArgumentException('Expected an HTTP response object or array.');
+    }
     fwrite(STDOUT, json_encode(httpClient(
         $argv[2],
         (int) $argv[3],
         (int) $argv[4],
-        json_decode($argv[5], true, 512, JSON_THROW_ON_ERROR),
+        $expectedBody,
     ), JSON_THROW_ON_ERROR));
 
     exit(0);
@@ -89,7 +99,19 @@ function percentile(array $values, float $fraction): ?float
     return $values[max(0, (int) ceil(count($values) * $fraction) - 1)];
 }
 
-/** @param list<float> $latencies @return array<string,mixed> */
+/**
+ * @param list<float> $latencies
+ * @param array<string,mixed> $metadata
+ * @return array{
+ *     name:string, type:string, metadata:array<string,mixed>, repetitions:int,
+ *     warmup_operations:int, duration_seconds:float, concurrency:int,
+ *     result:array{attempted_operations:int, successful_operations:int,
+ *         failed_operations:int, timeouts:int, successful_rpm:float, error_rate:float,
+ *         latency_ms:array{minimum:float|null,average:float|null,p50:float|null,p95:float|null,p99:float|null,maximum:float|null},
+ *         cpu:array<string,float|null>,memory:array<string,float|null>,
+ *         stability:array{status:string,spread_percent:float}}
+ * }
+ */
 function workload(
     string $name,
     string $type,
@@ -154,7 +176,71 @@ function reservePort(): array
     return ['resource' => $socket, 'port' => (int) $match[1]];
 }
 
-/** @return array<string,mixed> */
+/**
+ * @param resource $process
+ * @param array<int,resource> $pipes
+ * @return array{attempted:int,successful:int,timeouts:int,latencies:list<float>}
+ * @throws JsonException
+ * @throws RuntimeException
+ */
+function readBenchmarkClient($process, array $pipes): array
+{
+    $output = stream_get_contents($pipes[1]);
+    $error = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    if (proc_close($process) !== 0 || !is_string($output)) {
+        throw new RuntimeException('Benchmark client failed: ' . trim((string) $error));
+    }
+    $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($result)) {
+        throw new RuntimeException('Malformed benchmark client report.');
+    }
+    $attempted = $result['attempted'] ?? null;
+    $successful = $result['successful'] ?? null;
+    $timeouts = $result['timeouts'] ?? null;
+    $samples = $result['latencies'] ?? null;
+    if (!is_int($attempted) || !is_int($successful) || !is_int($timeouts) || !is_array($samples)) {
+        throw new RuntimeException('Malformed benchmark client counters or latency samples.');
+    }
+    if ($attempted < 1 || $successful < 0 || $timeouts < 0
+        || $successful + $timeouts > $attempted || count($samples) !== $attempted) {
+        throw new RuntimeException('Inconsistent benchmark client counters or latency samples.');
+    }
+    $latencies = [];
+    foreach ($samples as $sample) {
+        $latency = benchmarkHostNumber($sample);
+        if ($latency < 0.0) {
+            throw new RuntimeException('Negative benchmark client latency.');
+        }
+        $latencies[] = $latency;
+    }
+
+    return ['attempted' => $attempted, 'successful' => $successful, 'timeouts' => $timeouts, 'latencies' => $latencies];
+}
+
+/** @throws RuntimeException */
+function benchmarkHostNumber(mixed $value): float
+{
+    if (!is_numeric($value) || !is_finite((float) $value)) {
+        throw new RuntimeException('Malformed benchmark measurement.');
+    }
+
+    return (float) $value;
+}
+
+/**
+ * @param array<array-key,mixed> $body
+ * @return array{
+ *     name:string, type:string, metadata:array<string,mixed>, repetitions:int,
+ *     warmup_operations:int, duration_seconds:float, concurrency:int,
+ *     result:array{attempted_operations:int, successful_operations:int,
+ *         failed_operations:int, timeouts:int, successful_rpm:float, error_rate:float,
+ *         latency_ms:array{minimum:float|null,average:float|null,p50:float|null,p95:float|null,p99:float|null,maximum:float|null},
+ *         cpu:array<string,float|null>,memory:array<string,float|null>,
+ *         stability:array{status:string,spread_percent:float}}
+ * }
+ */
 function concurrentHttp(string $name, string $url, int $concurrency, int $status, array $body): array
 {
     $processes = [];
@@ -173,14 +259,7 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
     $attempted = $successful = $timeouts = 0;
     $latencies = [];
     foreach ($processes as [$process, $pipes]) {
-        $output = stream_get_contents($pipes[1]);
-        $error = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        if (proc_close($process) !== 0 || !is_string($output)) {
-            throw new RuntimeException('Benchmark client failed: ' . trim((string) $error));
-        }
-        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        $result = readBenchmarkClient($process, $pipes);
         $attempted += $result['attempted'];
         $successful += $result['successful'];
         $timeouts += $result['timeouts'];
@@ -200,7 +279,10 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
     ], 25);
 }
 
-/** @param array<mixed> $expected @return array<string,mixed> */
+/**
+ * @param array<array-key,mixed> $expected
+ * @return array<string,mixed>
+ */
 function observedHttp(
     string $name,
     string $url,
@@ -234,23 +316,37 @@ function observedHttp(
         if ($monitorExit !== 0) {
             throw new RuntimeException('Host RSS/CPU sampling failed.');
         }
-        $data = json_decode((string) file_get_contents($report), true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($data) || ($data['peak_process_count'] ?? 0) < $workerCount) {
+        $json = file_get_contents($report);
+        if ($json === false) {
+            throw new RuntimeException('Unable to read host sampling report.');
+        }
+        $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($data) || !is_int($peak = $data['peak_process_count'] ?? null) || $peak < $workerCount
+            || !is_int($interval = $data['sampling_interval_ms'] ?? null) || $interval < 1) {
             throw new RuntimeException('Host workers were not all observed in the process tree.');
         }
+        $cpu = benchmarkHostNumber($data['cpu_seconds'] ?? null);
+        $elapsed = benchmarkHostNumber($data['elapsed_seconds'] ?? null);
+        $averageRss = benchmarkHostNumber($data['average_rss_bytes'] ?? null);
+        $peakRss = benchmarkHostNumber($data['peak_rss_bytes'] ?? null);
+        $growthRss = benchmarkHostNumber($data['rss_growth_bytes'] ?? null);
+        if ($cpu < 0.0 || $elapsed <= 0.0 || $averageRss < 0.0 || $peakRss <= 0.0) {
+            throw new RuntimeException('Invalid host sampling report.');
+        }
         $success = $workload['result']['successful_operations'];
-        $workload['metadata']['host_processes_peak'] = $data['peak_process_count'];
-        $workload['metadata']['host_cpu_seconds_per_success'] = $success > 0 ? $data['cpu_seconds'] / $success : null;
-        $workload['metadata']['host_sampling_interval_ms'] = $data['sampling_interval_ms'];
+        $cpuPerSuccess = $success > 0 ? $cpu / $success : null;
+        $workload['metadata']['host_processes_peak'] = $peak;
+        $workload['metadata']['host_cpu_seconds_per_success'] = $cpuPerSuccess;
+        $workload['metadata']['host_sampling_interval_ms'] = $interval;
         $workload['result']['cpu'] = [
-            'average_percent' => $data['cpu_seconds'] / $data['elapsed_seconds'] * 100,
+            'average_percent' => $cpu / $elapsed * 100,
             'peak_percent' => null,
-            'seconds_per_successful_operation' => $success > 0 ? $data['cpu_seconds'] / $success : null,
+            'seconds_per_successful_operation' => $cpuPerSuccess,
         ];
         $workload['result']['memory'] = [
-            'average_mb' => $data['average_rss_bytes'] / 1_048_576,
-            'peak_mb' => $data['peak_rss_bytes'] / 1_048_576,
-            'growth_mb' => $data['rss_growth_bytes'] / 1_048_576,
+            'average_mb' => $averageRss / 1_048_576,
+            'peak_mb' => $peakRss / 1_048_576,
+            'growth_mb' => $growthRss / 1_048_576,
         ];
 
         return $workload;
@@ -262,6 +358,24 @@ function observedHttp(
             unlink($report);
         }
     }
+}
+
+/** @throws RuntimeException */
+function waitForBenchmarkHost(int $port): void
+{
+    $deadline = microtime(true) + 5.0;
+    usleep(100_000);
+    do {
+        $probe = stream_socket_client("tcp://127.0.0.1:$port", $code, $error, 0.1);
+        if (is_resource($probe)) {
+            fclose($probe);
+
+            return;
+        }
+        usleep(20_000);
+    } while (microtime(true) < $deadline);
+
+    throw new RuntimeException('Benchmark host did not become ready.');
 }
 
 /** @return list<array<string,mixed>> */
@@ -290,22 +404,7 @@ function httpBaselines(): array
     }
 
     try {
-        $deadline = microtime(true) + 5.0;
-        $ready = false;
-        usleep(100_000);
-        do {
-            $probe = stream_socket_client("tcp://127.0.0.1:$port", $code, $error, 0.1);
-            if (is_resource($probe)) {
-                fclose($probe);
-                $ready = true;
-
-                break;
-            }
-            usleep(20_000);
-        } while (microtime(true) < $deadline);
-        if (!$ready) {
-            throw new RuntimeException('Benchmark host did not become ready.');
-        }
+        waitForBenchmarkHost($port);
 
         $base = "http://127.0.0.1:$port";
         $started = hrtime(true);
@@ -320,8 +419,8 @@ function httpBaselines(): array
         }
 
         $hostStatus = proc_get_status($process);
-        $hostPid = $hostStatus['pid'] ?? null;
-        if (!is_int($hostPid)) {
+        $hostPid = $hostStatus['pid'];
+        if ($hostPid < 1) {
             throw new RuntimeException('Unable to resolve benchmark server PID for monitoring.');
         }
         $workloads = [workload('request_host_cold', 'http', 1, 1, 1, 0, $coldSeconds, $cold['latencies'])];
@@ -359,7 +458,14 @@ function durableBaselines(): array
                 'release.v1',
                 ReleaseDurableMessage::class,
                 static fn(ReleaseDurableMessage $message): array => ['sequence' => $message->sequence],
-                static fn(array $data): ReleaseDurableMessage => new ReleaseDurableMessage((int) ($data['sequence'] ?? -1)),
+                static function (array $data): ReleaseDurableMessage {
+                    $sequence = $data['sequence'] ?? null;
+                    if (!is_int($sequence)) {
+                        throw new UnexpectedValueException('Invalid durable benchmark message sequence.');
+                    }
+
+                    return new ReleaseDurableMessage($sequence);
+                },
             )]),
             new StampCodecRegistry(CoreStampCodecs::all()),
         );

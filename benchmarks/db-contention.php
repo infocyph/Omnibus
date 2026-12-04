@@ -66,9 +66,14 @@ $serializer = new JsonEnvelopeSerializer(
             'contention.v1',
             ContentionMessage::class,
             static fn(ContentionMessage $message): array => ['sequence' => $message->sequence],
-            static fn(array $data): ContentionMessage => new ContentionMessage(
-                (int) ($data['sequence'] ?? -1),
-            ),
+            static function (array $data): ContentionMessage {
+                $sequence = $data['sequence'] ?? null;
+                if (!is_int($sequence)) {
+                    throw new UnexpectedValueException('Invalid contention benchmark message sequence.');
+                }
+
+                return new ContentionMessage($sequence);
+            },
         ),
     ]),
     new StampCodecRegistry(CoreStampCodecs::all()),
@@ -224,8 +229,8 @@ try {
     }
 
     foreach ($children as $pid) {
-        pcntl_waitpid($pid, $status);
-        if (!pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
+        $status = 0;
+        if (pcntl_waitpid($pid, $status) !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
             throw new RuntimeException(sprintf('Contention worker %d failed.', $pid));
         }
     }
@@ -235,21 +240,39 @@ try {
     $workerMeanReceiveMilliseconds = [];
     $transactionStats = [];
     foreach ($reports as $report) {
-        $decoded = json_decode((string) file_get_contents($report), true, flags: JSON_THROW_ON_ERROR);
+        $json = file_get_contents($report);
+        if ($json === false) {
+            throw new RuntimeException('A contention worker report could not be read.');
+        }
+        $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || isset($decoded['error'])) {
             throw new RuntimeException('A contention worker returned an invalid report.');
         }
-        $acknowledged += (int) ($decoded['acknowledged'] ?? 0);
-        $workerCalls = (int) ($decoded['receive_calls'] ?? 0);
-        $workerNanoseconds = (int) ($decoded['total_receive_ns'] ?? 0);
+        $workerAck = $decoded['acknowledged'] ?? null;
+        $workerCalls = $decoded['receive_calls'] ?? null;
+        $workerNanoseconds = $decoded['total_receive_ns'] ?? null;
+        $workerReservations = $decoded['reservation_count'] ?? null;
+        $workerLatencies = $decoded['receive_latencies_ns'] ?? null;
+        if (!is_int($workerAck) || !is_int($workerCalls) || !is_int($workerNanoseconds)
+            || !is_int($workerReservations) || !is_array($workerLatencies)) {
+            throw new RuntimeException('A contention worker returned malformed counters.');
+        }
+        if ($workerAck < 0 || $workerCalls < 0 || $workerNanoseconds < 0
+            || $workerReservations < 0 || count($workerLatencies) !== $workerCalls) {
+            throw new RuntimeException('A contention worker returned inconsistent counters.');
+        }
+        $acknowledged += $workerAck;
         $receiveCalls += $workerCalls;
-        $reservationCount += (int) ($decoded['reservation_count'] ?? 0);
+        $reservationCount += $workerReservations;
         $totalReceiveNanoseconds += $workerNanoseconds;
         $workerMeanReceiveMilliseconds[] = $workerCalls > 0
             ? ($workerNanoseconds / $workerCalls) / 1_000_000
             : 0.0;
-        foreach ($decoded['receive_latencies_ns'] ?? [] as $latency) {
-            $receiveLatencies[] = (int) $latency;
+        foreach ($workerLatencies as $latency) {
+            if (!is_int($latency) || $latency < 0) {
+                throw new RuntimeException('A contention worker returned invalid latency.');
+            }
+            $receiveLatencies[] = $latency;
         }
         $transactionStats[] = $decoded['transaction_stats'] ?? [];
     }

@@ -13,13 +13,13 @@ function benchmarkMedian(array $numbers): float
 /** @param list<float> $numbers */
 function benchmarkCv(array $numbers): float
 {
-    $mean = array_sum($numbers) / count($numbers);
+    $mean = array_sum($numbers) / (float) count($numbers);
     $variance = 0.0;
     foreach ($numbers as $number) {
         $variance += ($number - $mean) ** 2;
     }
 
-    return sqrt($variance / count($numbers)) / $mean;
+    return sqrt($variance / (float) count($numbers)) / $mean;
 }
 
 /** @throws RuntimeException */
@@ -43,7 +43,6 @@ if (!is_dir($directory)) {
 $results = [];
 $workloadSummaries = [];
 $fingerprint = null;
-$runnerEnvironment = null;
 $revisions = [];
 $failures = [];
 $requiredWorkloads = [
@@ -85,7 +84,6 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
             || $env['fingerprint'] === '') {
             throw new RuntimeException('Incorrect runner mode, unlabelled source, or host trial: ' . $file);
         }
-        $runnerEnvironment = $expectedRunner;
         if ($fingerprint !== null && $fingerprint !== $env['fingerprint']) {
             throw new RuntimeException('Benchmark environment fingerprint changed between trials.');
         }
@@ -181,7 +179,7 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
             if ($cpu <= 0.0 || $rssPeak <= 0.0 || $p95 <= 0.0 || $p99 <= 0.0) {
                 throw new RuntimeException('Missing positive warm c4 latency or Linux process-tree CPU/RSS measurements.');
             }
-            $rssGrowth = max(0.0, $rss) * 10_000 / $attempted;
+            $rssGrowth = max(0.0, $rss) * 10_000.0 / (float) $attempted;
             if ($rssGrowth > 4.0) {
                 $failures[] = sprintf('%s grew %.3f MiB RSS per 10k correct requests', $variant, $rssGrowth);
             }
@@ -199,7 +197,7 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
             throw new RuntimeException('Exactly one warm c4 HTTP workload is required.');
         }
     }
-    if (count($revisions[$variant] ?? []) !== 1) {
+    if (count($revisions[$variant]) !== 1) {
         throw new RuntimeException('Multiple source revisions in one trial variant.');
     }
     if (count($trials) !== 7) {
@@ -219,7 +217,7 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
     $rpmSamples = array_column($trials, 'rpm');
     $cv = benchmarkCv($rpmSamples);
     if ($cv > 0.02) {
-        $failures[] = sprintf('%s RPM CV %.2f%% exceeds matched-trial 2%%', $variant, $cv * 100);
+        $failures[] = sprintf('%s RPM CV %.2f%% exceeds matched-trial 2%%', $variant, $cv * 100.0);
     }
     $results[$variant] = [
         'rpm' => benchmarkMedian($rpmSamples),
@@ -229,7 +227,7 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
         'cpu' => benchmarkMedian(array_column($trials, 'cpu')),
         'rss_peak' => benchmarkMedian(array_column($trials, 'rss_peak')),
         'rss_growth_10k' => benchmarkMedian(array_column($trials, 'rss_growth_10k')),
-        'rpm_cv_percent' => $cv * 100,
+        'rpm_cv_percent' => $cv * 100.0,
         'trial_rpm' => $rpmSamples,
         'trial_windows_seconds' => array_column($trials, 'window_seconds'),
     ];
@@ -247,10 +245,10 @@ foreach ([['baseline', 'candidate-unbound', 2], ['candidate-host-only', 'candida
     $a = $results[$baseline];
     $b = $results[$candidate];
     $deltas = [
-        'rpm_regression_percent' => 100 * (1 - $b['rpm'] / $a['rpm']),
-        'p95_regression_percent' => 100 * ($b['p95'] / $a['p95'] - 1),
-        'p99_regression_percent' => 100 * ($b['p99'] / $a['p99'] - 1),
-        'cpu_regression_percent' => 100 * ($b['cpu'] / $a['cpu'] - 1),
+        'rpm_regression_percent' => 100.0 * (1.0 - $b['rpm'] / $a['rpm']),
+        'p95_regression_percent' => 100.0 * ($b['p95'] / $a['p95'] - 1.0),
+        'p99_regression_percent' => 100.0 * ($b['p99'] / $a['p99'] - 1.0),
+        'cpu_regression_percent' => 100.0 * ($b['cpu'] / $a['cpu'] - 1.0),
     ];
     $limits = ['rpm_regression_percent' => $rpmLimit, 'p95_regression_percent' => 15, 'p99_regression_percent' => 20, 'cpu_regression_percent' => 5];
     foreach ($limits as $metric => $limit) {
@@ -266,7 +264,7 @@ fwrite(STDOUT, json_encode([
     'budget_policy' => 'omnibus-3.1-scoped-runwire-2026-11-02',
     'certification_scope' => $mode === 'hosted' ? 'github-hosted-matched' : 'isolated-dedicated',
     'environment_stable' => $mode === 'dedicated',
-    'runner_environment' => $runnerEnvironment,
+    'runner_environment' => $mode === 'hosted' ? 'github-hosted' : 'self-hosted',
     'environment_fingerprint' => $fingerprint,
     'variants' => $results,
     'workloads' => $workloadSummaries,
