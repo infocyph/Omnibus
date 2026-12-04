@@ -61,30 +61,17 @@ function processSample(int $root): array
     return ['rss_bytes' => $rss, 'cpu_nanoseconds' => $cpu, 'processes' => count($pids)];
 }
 
-/**
- * Confine monitor markers to the tempnam-generated files for this benchmark.
- *
- * @psalm-taint-escape file
- * @throws InvalidArgumentException
- */
-function monitorPath(string $requested, string $prefix): string
-{
-    $directory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR);
-    $name = basename($requested);
-    if (dirname($requested) !== $directory || !str_starts_with($name, $prefix)
-        || preg_match('/\\Aomnibus-monitor-(?:stop|data)-[a-zA-Z0-9]+\\z/D', $name) !== 1
-        || is_link($requested)) {
-        throw new InvalidArgumentException('Invalid monitor marker path.');
-    }
-
-    return $directory . '/' . $name;
-}
-
 $root = filter_var($argv[1] ?? '', FILTER_VALIDATE_INT);
-$stopFile = monitorPath($argv[2] ?? '', 'omnibus-monitor-stop-');
-$report = monitorPath($argv[3] ?? '', 'omnibus-monitor-data-');
-if (!is_int($root) || $root < 1) {
-    throw new InvalidArgumentException('Expected server PID, stop-marker and report file.');
+$directory = getcwd();
+if (!is_int($root) || $root < 1 || $directory === false
+    || dirname($directory) !== rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+    || preg_match('/\Aomnibus-monitor-[a-f0-9]{32}\z/D', basename($directory)) !== 1) {
+    throw new InvalidArgumentException('Expected server PID and private monitor working directory.');
+}
+$stopFile = $directory . '/stop';
+$report = $directory . '/report.json';
+if (is_link($stopFile) || is_link($report)) {
+    throw new InvalidArgumentException('Unsafe monitor evidence path.');
 }
 
 $samples = [];

@@ -24,8 +24,6 @@ final readonly class ReleaseDurableMessage
 /**
  * Accept only the benchmark's loopback HTTP routes; reconstruct the URL from validated values.
  *
- * @psalm-taint-escape ssrf
- * @psalm-taint-escape file
  * @throws InvalidArgumentException
  */
 function benchmarkLoopbackUrl(string $url): string
@@ -39,7 +37,6 @@ function benchmarkLoopbackUrl(string $url): string
 }
 
 /**
- * @psalm-taint-escape shell
  * @throws InvalidArgumentException
  */
 function benchmarkRequestCount(string $value): string
@@ -49,14 +46,13 @@ function benchmarkRequestCount(string $value): string
         throw new InvalidArgumentException('Invalid HTTP benchmark request count.');
     }
 
-    return (string) $count;
+    return (string) (int) $value;
 }
 
 /**
  * Match the two supported evidence destinations and reconstruct their paths.
  * Reject symlink directories and output files.
  *
- * @psalm-taint-escape file
  * @throws InvalidArgumentException
  * @throws RuntimeException
  */
@@ -363,6 +359,7 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
  * @throws RuntimeException When monitoring fails or reports invalid data.
  * @throws JsonException When client or monitor JSON is malformed.
  * @throws InvalidArgumentException When benchmark configuration is invalid.
+ * @throws \Random\RandomException When allocating the private monitor directory fails.
  */
 function observedHttp(
     string $name,
@@ -373,16 +370,17 @@ function observedHttp(
     int $hostPid,
     int $workerCount,
 ): array {
-    $stop = tempnam(sys_get_temp_dir(), 'omnibus-monitor-stop-');
-    $report = tempnam(sys_get_temp_dir(), 'omnibus-monitor-data-');
-    if (!is_string($stop) || !is_string($report)) {
-        throw new RuntimeException('Unable to allocate host metric paths.');
+    $directory = sys_get_temp_dir() . '/omnibus-monitor-' . bin2hex(random_bytes(16));
+    if (!mkdir($directory, 0700)) {
+        throw new RuntimeException('Unable to allocate private host metric directory.');
     }
-    unlink($stop);
+    $stop = $directory . '/stop';
+    $report = $directory . '/report.json';
     $monitor = proc_open([
-        PHP_BINARY, 'benchmarks/host-process-monitor.php', (string) $hostPid, $stop, $report,
-    ], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, dirname(__DIR__));
+        PHP_BINARY, __DIR__ . '/host-process-monitor.php', (string) $hostPid,
+    ], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $directory);
     if (!is_resource($monitor)) {
+        rmdir($directory);
         throw new RuntimeException('Unable to launch host RSS/CPU sampling process.');
     }
 
@@ -438,6 +436,7 @@ function observedHttp(
         if (is_file($report)) {
             unlink($report);
         }
+        rmdir($directory);
     }
 }
 
@@ -464,6 +463,7 @@ function waitForBenchmarkHost(int $port): void
  * @throws RuntimeException When the host or client validation fails.
  * @throws InvalidArgumentException When the configured worker count is invalid.
  * @throws JsonException When benchmark JSON cannot be processed.
+ * @throws \Random\RandomException When allocating the private monitor directory fails.
  */
 function httpBaselines(): array
 {

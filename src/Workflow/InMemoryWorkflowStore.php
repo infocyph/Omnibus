@@ -392,25 +392,6 @@ final class InMemoryWorkflowStore implements WorkflowStore
     }
 
     /**
-     * @param array{
-     *     kind: 'batch'|'chain',
-     *     status: WorkflowStatus,
-     *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
-     * } $workflow
-     * @throws \OutOfBoundsException When the requested workflow item does not exist.
-     */
-    private function indexByItem(array $workflow, string $itemId): int
-    {
-        foreach ($workflow['items'] as $index => $entry) {
-            if ($entry['item']->itemId === $itemId) {
-                return $index;
-            }
-        }
-
-        throw new \OutOfBoundsException(sprintf('Workflow item "%s" does not exist.', $itemId));
-    }
-
-    /**
      * @return array{
      *     kind: 'batch'|'chain',
      *     status: WorkflowStatus,
@@ -546,6 +527,25 @@ final class InMemoryWorkflowStore implements WorkflowStore
         foreach ($messageIds as $messageId => $index) {
             $this->messageIndex[$messageId] = ['workflow_id' => $id, 'index' => $index];
         }
+    }
+
+    /**
+     * @param array{
+     *     kind: 'batch'|'chain',
+     *     status: WorkflowStatus,
+     *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
+     * } $workflow
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     */
+    private function indexByItem(array $workflow, string $itemId): int
+    {
+        foreach ($workflow['items'] as $index => $entry) {
+            if ($entry['item']->itemId === $itemId) {
+                return $index;
+            }
+        }
+
+        throw new \OutOfBoundsException(sprintf('Workflow item "%s" does not exist.', $itemId));
     }
 
     /**

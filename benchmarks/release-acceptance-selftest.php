@@ -107,9 +107,10 @@ function acceptanceFixtures(string $directory, bool $hosted = false): void
 function validateAcceptance(string $directory, string $mode = 'dedicated'): array
 {
     $process = proc_open(
-        [PHP_BINARY, __DIR__ . '/release-acceptance.php', $directory, $mode],
+        [PHP_BINARY, __DIR__ . '/release-acceptance.php', '--selftest', $mode],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes,
+        $directory,
     );
     if (!is_resource($process)) {
         throw new RuntimeException('Cannot run release validator.');

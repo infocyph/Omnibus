@@ -35,20 +35,20 @@ function benchmarkNumber(mixed $value, string $message): float
 /**
  * Accept only the matched evidence directory or the isolated self-test directory.
  *
- * @psalm-taint-escape file
  * @throws InvalidArgumentException
  */
 function benchmarkEvidenceDirectory(string $requested): string
 {
-    $temp = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR);
     if ($requested === 'results') {
         $directory = dirname(__DIR__, 2) . '/results';
-    } elseif (str_starts_with($requested, $temp . '/')
-        && preg_match('/\\Aomnibus-release-selftest-[a-f0-9]{16}\\z/D', basename($requested)) === 1
-        && dirname($requested) === $temp) {
-        $directory = $temp . '/' . basename($requested);
+    } elseif ($requested === '--selftest') {
+        $directory = getcwd();
+        if ($directory === false || dirname($directory) !== rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+            || preg_match('/\Aomnibus-release-selftest-[a-f0-9]{16}\z/D', basename($directory)) !== 1) {
+            throw new InvalidArgumentException('Expected an isolated self-test working directory.');
+        }
     } else {
-        throw new InvalidArgumentException('Expected a matched results or isolated self-test directory.');
+        throw new InvalidArgumentException('Expected results or --selftest.');
     }
     if (!is_dir($directory) || is_link($directory)) {
         throw new InvalidArgumentException('Unsafe benchmark evidence directory.');
