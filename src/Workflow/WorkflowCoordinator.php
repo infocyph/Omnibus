@@ -17,6 +17,9 @@ final readonly class WorkflowCoordinator
 
     private const int MAX_ITEMS = 1_000;
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     public function __construct(
         private WorkflowStore $store,
         private Sender $sender,
@@ -28,7 +31,14 @@ final readonly class WorkflowCoordinator
         }
     }
 
-    /** @param iterable<object|Envelope> $messages */
+    /**
+     * @param iterable<object|Envelope> $messages
+     * @throws \Exception When identifier generation fails.
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \LengthException When the workflow exceeds its item limit.
+     * @throws WorkflowDispatchFailed When initial dispatch fails after creation.
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function batch(iterable $messages, string $queue = 'default'): string
     {
         $id = ULID::generateMonotonic();
@@ -45,6 +55,9 @@ final readonly class WorkflowCoordinator
         return $id;
     }
 
+    /**
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function cancel(string $id): WorkflowState
     {
         $transition = $this->store->cancel($id);
@@ -53,7 +66,14 @@ final readonly class WorkflowCoordinator
         return $transition->state;
     }
 
-    /** @param iterable<object|Envelope> $messages */
+    /**
+     * @param iterable<object|Envelope> $messages
+     * @throws \Exception When identifier generation fails.
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \LengthException When the workflow exceeds its item limit.
+     * @throws WorkflowDispatchFailed When initial dispatch fails after creation.
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function chain(iterable $messages, string $queue = 'default'): string
     {
         $id = ULID::generateMonotonic();
@@ -68,6 +88,9 @@ final readonly class WorkflowCoordinator
         return $id;
     }
 
+    /**
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function dispatchPending(string $id, int $limit = self::DISPATCH_CHUNK): int
     {
         $claims = $this->store->claimPending($id, $limit, $this->dispatchLeaseSeconds);
@@ -97,6 +120,9 @@ final readonly class WorkflowCoordinator
         return $dispatched;
     }
 
+    /**
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function fail(Envelope $envelope): void
     {
         $identity = WorkflowItem::identity($envelope);
@@ -114,6 +140,10 @@ final readonly class WorkflowCoordinator
         }
     }
 
+    /**
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function failMessage(string $messageId): void
     {
         $item = $this->store->findItemByMessageId($messageId);
@@ -132,6 +162,11 @@ final readonly class WorkflowCoordinator
         }
     }
 
+    /**
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     * @throws WorkflowPostSettlementFailure When advancing a settled workflow fails.
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function settle(Transport $transport, Reservation $reservation): void
     {
         $envelope = $reservation->envelope();
@@ -190,6 +225,9 @@ final readonly class WorkflowCoordinator
         }
     }
 
+    /**
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     public function succeed(Envelope $envelope): void
     {
         $identity = WorkflowItem::identity($envelope);
@@ -210,6 +248,8 @@ final readonly class WorkflowCoordinator
     /**
      * @param iterable<object|Envelope> $messages
      * @return list<Envelope>
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \LengthException When the workflow exceeds its item limit.
      */
     private static function envelopes(iterable $messages): array
     {
@@ -227,7 +267,10 @@ final readonly class WorkflowCoordinator
         return $envelopes;
     }
 
-    /** @param array{kind:'batch'|'chain',workflow_id:string,item_id:string,index:int} $identity */
+    /**
+     * @param array{kind:'batch'|'chain',workflow_id:string,item_id:string,index:int} $identity
+     * @throws \Throwable Propagated from the supplied store, transport or message iterator.
+     */
     private function advance(array $identity, WorkflowTransition $transition): void
     {
         if (!$transition->itemChanged) {

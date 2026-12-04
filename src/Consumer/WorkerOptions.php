@@ -8,6 +8,9 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class WorkerOptions
 {
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     public function __construct(
         public string $queue = 'default',
         public int $prefetch = 1,
@@ -26,6 +29,9 @@ final readonly class WorkerOptions
         $this->validateLifecycleOptions();
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     private function validateLifecycleOptions(): void
     {
         if ($this->maxMessages !== null && $this->maxMessages < 1) {
@@ -45,6 +51,9 @@ final readonly class WorkerOptions
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     private function validateReceiveOptions(): void
     {
         if ($this->prefetch < 1 || $this->prefetch > 1_000) {

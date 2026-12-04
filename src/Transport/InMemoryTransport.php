@@ -34,12 +34,20 @@ final class InMemoryTransport implements Transport
 
     public function __construct(private readonly ClockInterface $clock) {}
 
+    /**
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
+     */
     #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->forget($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
+     * @throws \LogicException When recorded state or claim ownership is inconsistent.
+     */
     #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
@@ -91,12 +99,19 @@ final class InMemoryTransport implements Transport
         return $deliveries;
     }
 
+    /**
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
+     */
     #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->forget($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
+     */
     #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
@@ -112,6 +127,10 @@ final class InMemoryTransport implements Transport
         ];
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
+     */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
@@ -130,6 +149,9 @@ final class InMemoryTransport implements Transport
         return $envelope;
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     #[\Override]
     public function size(string $queue): int
     {
@@ -151,6 +173,7 @@ final class InMemoryTransport implements Transport
      *     expires_at: float,
      *     attempt: int
      * }
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
      */
     private function forget(Reservation $reservation): array
     {

@@ -35,6 +35,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
 
     public function __construct(private readonly ClockInterface $clock = new SystemClock()) {}
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     */
     #[\Override]
     public function cancel(string $id): WorkflowTransition
     {
@@ -65,6 +68,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
         );
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \Exception When identifier generation fails.
+     */
     #[\Override]
     public function claimPending(
         string $id,
@@ -89,6 +97,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
             : $this->claimBatchItems($id, $limit, $expiresAt);
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     * @throws \LogicException When recorded state or claim ownership is inconsistent.
+     */
     #[\Override]
     public function confirmDispatched(string $id, string $itemId, string $claimToken): void
     {
@@ -108,18 +121,31 @@ final class InMemoryWorkflowStore implements WorkflowStore
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
+     */
     #[\Override]
     public function createBatch(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'batch', $envelopes, $queue);
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
+     */
     #[\Override]
     public function createChain(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'chain', $envelopes, $queue);
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     */
     #[\Override]
     public function fail(string $id, string $itemId, int $index): WorkflowTransition
     {
@@ -169,6 +195,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $workflow === null ? null : $this->state($id, $workflow);
     }
 
+    /**
+     * @throws \LogicException When recorded state or claim ownership is inconsistent.
+     */
     #[\Override]
     public function findItemByMessageId(string $messageId): ?WorkflowItem
     {
@@ -185,6 +214,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $entry['item'];
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     */
     #[\Override]
     public function itemStatus(string $id, string $itemId, int $index): WorkflowItemStatus
     {
@@ -194,6 +228,12 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $entry['status'];
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     * @throws \LogicException When recorded state or claim ownership is inconsistent.
+     */
     #[\Override]
     public function markHandled(string $id, string $itemId, int $index): WorkflowItemStatus
     {
@@ -226,6 +266,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
         throw new \LogicException('Unhandled workflow item status.');
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     * @throws \LogicException When recorded state or claim ownership is inconsistent.
+     */
     #[\Override]
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {
@@ -241,6 +286,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
         $entry['claim_until'] = null;
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     */
     #[\Override]
     public function succeed(string $id, string $itemId, int $index): WorkflowTransition
     {
@@ -268,7 +318,10 @@ final class InMemoryWorkflowStore implements WorkflowStore
         );
     }
 
-    /** @param array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null} $entry */
+    /**
+     * @param array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null} $entry
+     * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     */
     private static function assertIdentity(array $entry, string $itemId): void
     {
         if ($entry['item']->itemId !== $itemId) {
@@ -299,6 +352,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $state->succeeded + $state->failed + $state->cancelled === $state->total;
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     private static function validateClaim(int $limit, float $leaseSeconds): void
     {
         if ($limit < 1 || $limit > 1_000 || !is_finite($leaseSeconds) || $leaseSeconds <= 0.0) {
@@ -315,6 +371,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
      *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
      * } $workflow
      * @return array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
      */
     private function &entry(array &$workflow, int $index): array
     {
@@ -332,6 +389,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
      *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
      * } $workflow
      * @return array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}
+     * @throws \OutOfBoundsException When the requested workflow item does not exist.
      */
     private function &entryByItem(array &$workflow, string $itemId): array
     {
@@ -351,6 +409,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
      *     status: WorkflowStatus,
      *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
      * }
+     * @throws WorkflowNotFound When the requested workflow does not exist.
      */
     private function &workflow(string $id): array
     {
@@ -361,7 +420,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $this->workflows[$id];
     }
 
-    /** @return list<WorkflowDispatchClaim> */
+    /**
+     * @return list<WorkflowDispatchClaim>
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \Exception When identifier generation fails.
+     */
     private function claimBatchItems(string $id, int $limit, int $expiresAt): array
     {
         $workflow = &$this->workflow($id);
@@ -381,7 +444,11 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $claims;
     }
 
-    /** @return list<WorkflowDispatchClaim> */
+    /**
+     * @return list<WorkflowDispatchClaim>
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \Exception When identifier generation fails.
+     */
     private function claimChainItem(string $id, int $expiresAt): array
     {
         $workflow = &$this->workflow($id);
@@ -406,6 +473,8 @@ final class InMemoryWorkflowStore implements WorkflowStore
      *     claim_token: string|null,
      *     claim_until: int|null
      * } $entry
+     * @throws \Exception When identifier generation fails.
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
      */
     private function claimEntry(array &$entry, int $expiresAt): WorkflowDispatchClaim
     {
@@ -420,6 +489,8 @@ final class InMemoryWorkflowStore implements WorkflowStore
     /**
      * @param string $kind One of ``batch`` or ``chain``.
      * @param list<Envelope> $envelopes
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
      */
     private function create(string $id, string $kind, array $envelopes, string $queue): void
     {
@@ -468,7 +539,10 @@ final class InMemoryWorkflowStore implements WorkflowStore
         }
     }
 
-    /** @param array<string, int> $messageIds */
+    /**
+     * @param array<string, int> $messageIds
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
     private function recordMessageId(array &$messageIds, string $messageId, int $index): void
     {
         if (isset($messageIds[$messageId]) || isset($this->messageIndex[$messageId])) {
@@ -478,6 +552,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
         $messageIds[$messageId] = $index;
     }
 
+    /**
+     * @throws WorkflowNotFound When the requested workflow does not exist.
+     */
     private function releaseExpiredClaims(string $id, int $now): void
     {
         $workflow = &$this->workflow($id);
