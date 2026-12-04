@@ -1,0 +1,74 @@
+# Omnibus production remediation and release qualification
+
+Status: OPEN — B00 initial audit and tracker; implementation and qualification pending.
+Baseline: main `ae60cb2701d97103ba8452c9f51e11b7aebe515a`; latest published Omnibus 3.0.3 (2026-11-02).
+Release target: undecided until compatibility and defect ownership are established. No publication or automatic merge.
+
+## Inputs and evidence
+
+- [Production feedback MSG-OM-001–004](https://github.com/infocyph/infbyte-app-experiment/blob/main/feedbacks/omnibus.md) (blob 47bc7625e9a543ca73704a3c35f95a6a3893ab06).
+- [PHPForge engineering principles](https://github.com/infocyph/PHPForge/blob/main/resources/engineering-principles.md) (blob c1f68be02b22a4d3377b7be91f563b12e7f68955); follow EXEC-01–03 throughout.
+- [Foundation FND-005](https://github.com/infocyph/infbyte-app-experiment/blob/main/feedbacks/foundation.md): shared investigation, not a confirmed standalone Omnibus defect.
+- [Main CI 46230111454](https://github.com/infocyph/Omnibus/actions/runs/46230111454), 2026-11-29: 14 success, two failures, one expected release skip. [8.4 analysis](https://github.com/infocyph/Omnibus/actions/runs/46230111454/job/141243857259), [8.5 analysis](https://github.com/infocyph/Omnibus/actions/runs/46230111454/job/141243857238): each reports 285 PHPStan errors, 1931 Psalm errors and 420 additional Psalm issues. Do not sum duplicate matrix findings as unique defects. Psalm 7.24.0, PHPStan 2.3.7, PHPForge c04e4e6. Same Omnibus revision passed [November 2 CI](https://github.com/infocyph/Omnibus/actions/runs/41434260885) and [matched performance](https://github.com/infocyph/Omnibus/actions/runs/41434260448); November 8/15/22/29 scheduled standards runs failed. Dependency/tool drift is a hypothesis pending exact resolver comparison.
+- Tree inventory: 163 source, 57 test, 14 benchmark, 23 docs and 3 example files. Complete tree enumerated; selected high-risk source, documentation, workflows and test excerpts reviewed. Exhaustive per-file inspection and fresh execution are pending; do not claim full audit or defect-free status.
+
+## Initial source findings and ownership
+
+| Area | Observation / risk | Required evidence |
+| --- | --- | --- |
+| MSG-OM-001 | AfterCommitDispatcher delegates to its injected DBLayer Connection::afterCommit; DBLayerTransport::send inserts using its own injected Connection. Existing DBLayerAfterCommitTest exercises outer and nested rollback, callback order, DB/non-DB dispatch and request context. A different provider connection could escape the caller transaction; a callback alone is not a crash-safe outbox. | Trace actual relay/provider connection, transaction level, callbacks and package inventory. Same vs different connection controls; no queue side effect on rollback, durable outbox replay, SIGKILL before/after publish and idempotent effects. Assign Foundation/DBLayer vs Omnibus ownership based on reproduction. |
+| MSG-OM-002 | BrokerTransport delegates native settlement to BrokerBackend; AMQP/SQS are provider-neutral interfaces. Playground owns direct backend adapter. Historical TLS fixture fixed, representative quorum leader lane confirmed 12 ready/0 unacked then 13 exact deliveries. | Positive native controls, follower/leader/minority recovery, TLS settlement, receipts/attempts/identity and durable effects. No blind republish. |
+| MSG-OM-003 | BrokerTransport checks batch/delay capabilities, but broker receipt and payload identity must be tested against provider delivery metadata. Consumer terminal failure currently prefers decoded stamp for failure identity; verify mismatched/missing stamp behavior and malformed receipt handling. FailureManager deliberately retains uncertain send claims; validate expiry and replay without duplicate domain effect. | Real broker before/after fault evidence; SQS visibility/FIFO/DLQ, delayed scheduling, uncertain ack/publish, stale receipt and poison behavior. Historical GridFS/order fixture failure is not established library defect. |
+| MSG-OM-004 | MessageBus/EventDispatcher, explicit route/handler maps, JSON bounds, DB atomic workflow settlement, Redis Lua, CacheLayer detached leases and optional Runwire binding provide existing architecture. UniqueSender acquires before send; investigate known pre-send rejection vs uncertain publish and lease expiry. | Regression matrix for all declared capabilities; preserve direct core path, no new framework dependencies or provider SDK duplication. |
+| Tooling | 8.5 Psalm diagnostic categories include InternalMethod 484, InternalClass 406, MissingThrowsDocblock 385, MissingOverrideAttribute 286, InvalidOperand 101, InternalProperty 53, EmptyArrayAccess 40; test-only root namespace diagnostics dominate, but production source findings exist. | Reproduce with current PHPForge and correct Pest binding/type contracts first. No blanket suppression, baselines or custom override to hide findings. |
+| Structural | Largest source areas include DBLayerWorkflowStore (~635 lines), DBLayerTransport, RedisTransport, RunwireBinding, NativeWorkerPoolBackend and QueueSchema. Size is a review trigger, not automatic defect. | Cohesion/ownership, hot call hops, type/file and complexity counts, measurable end-to-end budgets; no speculative class splitting or consolidation. |
+
+## Proposed execution order
+
+One logical batch = one commit; if a batch must be subdivided use Bxx.1 etc with 50–100 analyzer findings (deduplicated across runtimes, prioritize common causes), each with evidence and exact revision. Use GitHub-hosted Actions only. Update this tracker in each commit. Review remaining full source/test/doc files by area before changing them. Continue rolling through actionable batches; never claim green before hosted evidence.
+
+| Batch | Scope and acceptance | Status |
+| --- | --- | --- |
+| B00 | Initial review, baseline, source inventory, handoff mapping, tracker and PR. | Initial review recorded; exhaustive inspection pending |
+| B01 | Resolve and review latest stable dependencies: UID 6.0.2, CacheLayer 4.2, DBLayer 6.2, Runwire 4.0.1 (latest GitHub releases on 2026-12-04). Check exact Packagist constraints and API changes; keep PHPForge main, PSR clock/event contracts. Runwire 4 major boundary needs explicit compatibility decision; PR #20 exists. Align optional suggestions, examples, consumer install and dependency-only performance baseline. | Pending |
+| B02 | CI alignment: PHP 8.4/8.5/8.6 where supported, ubuntu-latest, concurrency cancel, release/schedule/PR semantics, clean install and dependency inventories; preserve meaningful tests and existing acceptance. | Pending |
+| B03 | PHPStan root causes: source/fixtures, templates, callable contracts, Pest inference and dependency changes; resolve remaining findings in sub-batches. | Pending |
+| B04 | Psalm production-source contract backlog: overrides, throws, types, optional extension requirements, true taint/ownership findings. | Pending |
+| B05 | Psalm test/fixture/benchmark backlog: Pest test-case binding, internal visibility, closure/reference and iterable shapes; maintain assertions. Resolve every actionable error; track other issues separately. | Pending |
+| B06 | MSG-OM-001/A: standalone DB transaction rollback, commit, nested savepoints, same/different connection and writer affinity; compare Foundation relay and DBLayer ownership. | Pending |
+| B07 | MSG-OM-001/A: durable outbox recovery, retry and SIGKILL controls, no duplicate business effect; hand off verified external defects without editing other repositories. | Pending |
+| B08 | MSG-OM-002/B: native AMQP TLS, quorum leader/follower/minority and settlement recovery; use real adapter controls and preserve identity/attempts. | Pending |
+| B09 | MSG-OM-003/B: SQS FIFO/visibility/DLQ, uncertain acknowledgements and publication, provider delays and unsupported capabilities; fix only confirmed Omnibus defects. | Pending |
+| B10 | MSG-OM-003–004/C: queue identity/receipt, serialization limits, poison payload, terminal failure/retry and delayed delivery; DB/Redis/Valkey/in-memory and supported provider contracts. | Pending |
+| B11 | MSG-OM-004/C: workflows, batches/chains, claims, atomic shared connection and cross-store recovery, concurrent settlement; scheduled messages and broadcasts. | Pending |
+| B12 | MSG-OM-004/C: uniqueness, overlap, rate/circuit policies, detached lease ownership, TTLs, cancellation, worker/pool shutdown and restart; Runwire host/standalone and portable core. | Pending |
+| B13 | All 13 PHPForge engineering families: finish full file review, remediate measured/confirmed issues, preserve public contracts, reduce unnecessary abstractions and hot-path work only with evidence. | Pending |
+| B14 | Full hosted QA/analysis/security/docs/packed-consumer and real service matrix, all supported PHP versions; strict Sphinx, migration notes, README, archive boundaries. | Pending |
+| B15 | Final matched release performance and soak, dependency-only baseline, actual successful RPM, p95/p99, memory, failure/duplicate counts, all existing budgets; published-package playground qualification after upstream releases as appropriate. | Pending |
+| B16 | Final release readiness, compare baseline and candidate, reconcile all findings and PR reviews, update documentation and remove temporary planning artifacts only when release decision is authorized. No merge/tag/publish. | Pending |
+
+## PHPForge ruling tracker (EXEC-01)
+
+| Rule family | Ruling and boundary | Evidence / status |
+| --- | --- | --- |
+| CORE-01/02 | Preserve framework independence, ownership, public behavior and correctness before throughput. | Existing ownership documented; source audit and compatibility decision pending. |
+| FLOW-01–12 | Correct root causes, use existing gates, sequential writes, dedup and bounded logs; no skips, baselines, custom overrides or weakened checks. | CI logs recorded; remediation and fresh CI pending. |
+| PERF-01–07 | Measure matched successful application RPM, dependency-only comparison, representative worker latency and resource budgets. | Historical pass only; candidate performance pending. |
+| COMPAT-01–05 | Strict types, supported runtime/API, PSR boundaries and current docs. | Composer/CI reviewed; Runwire 4 and PHP 8.6 pending. |
+| TYPE-01/02 | Validate dynamic data, honest exceptions/return contracts, correct narrow handling. | Analyzer and broker/codec tests pending. |
+| STRUCT-01–17 | Cohesion, type/file count, call-hop and public capability budget; keep meaningful interfaces. | Large files inventoried; full structural review pending. |
+| REQUEST-01–05 | Direct sync path, lazy integrations, bounded safe serialization. HTTP body handling only where actual host boundary exists. | MessageBus/codec inspected; full regression pending. |
+| MEM-01–09 | Bounded batches, memory, collections and worker state. | Existing queue/workflow limits observed; soak and structural review pending. |
+| SEC-01–10 | Receipt/identity validation, safe payload codec, clock/lease ownership, sensitive diagnostic handling. OTP/password/HMAC changes not in scope unless actual usage identified. | Boundary investigation and security checks pending. |
+| DATA-01–07 | Writer affinity, transaction ownership, SQL binding budgets, cache leases, uncertain remote I/O. | DB/Redis/broker interfaces and existing CI reviewed; native controls pending. |
+| OBS-01–04 | Telemetry/logging opt-in, stable events, no sensitive payload leakage. | Full telemetry review and failure regressions pending. |
+| CONFIG-01–06 | Minimal stable dependencies, no revision pins or vendor edits, explicit adapters, deterministic loading, archive hygiene. | Composer reviewed; modernized constraints/consumer archive pending. |
+| OPS-01–12 | Bounded worker lifecycle, process-bound resources post-fork, SIGKILL/idempotency, hosted production parity and release identity. | Existing architecture reviewed; lifecycle/soak/release proof pending. |
+
+## Release gate
+
+All applicable blocking rules have verified evidence against the final candidate SHA; all mandatory CI green; no unresolved confirmed defects, unresolved review threads or unsupported silent behavior changes. Keep production feedback MSG-OM-001–004 open until evidence classifies each; fixture/provider findings are not Omnibus defects without standalone proof. Preserve the playground frozen 2177 routine tuples and two native gRPC modes; add justified regressions only. No exactly-once delivery claim across systems; prove idempotent durable effects. No local/manual execution in this effort. Record external blockers explicitly rather than weakening checks.
+
+## Execution log
+
+- 2026-12-04 B00: tree inventory, selected source/docs/test excerpts, Composer, both workflows, production feedback and failed analysis logs reviewed. No runtime source change, dependencies not changed, no fresh hosted CI or full per-file audit claimed. New branch based on recorded main SHA.
