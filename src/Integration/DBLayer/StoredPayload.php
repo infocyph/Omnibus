@@ -8,6 +8,9 @@ final class StoredPayload
 {
     private const string PREFIX = '~omnibus:b64:v1~';
 
+    /**
+     * @throws \UnexpectedValueException
+     */
     public static function decode(string $stored): string
     {
         if (!str_starts_with($stored, self::PREFIX)) {

@@ -14,6 +14,9 @@ final readonly class ObservedExecutionScope implements ExecutionScope
         private TelemetrySink $telemetry,
     ) {}
 
+    /**
+     * @throws \Throwable
+     */
     #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {

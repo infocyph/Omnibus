@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Handler;
 
 final readonly class HandlerContext
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $queue,
         public int $attempt = 1,

@@ -14,6 +14,9 @@ final readonly class AfterCommitDispatcher
         private MessageBus $bus,
     ) {}
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+     */
     public function dispatch(object $message): void
     {
         $this->connection->afterCommit(function () use ($message): void {

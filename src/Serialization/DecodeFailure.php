@@ -14,6 +14,9 @@ final readonly class DecodeFailure
 
     public bool $truncated;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         string $payload,
         public string $failureClass,
@@ -31,6 +34,9 @@ final readonly class DecodeFailure
         $this->reason = FailureInput::reason($reason);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function fromThrowable(
         string $payload,
         \Throwable $failure,

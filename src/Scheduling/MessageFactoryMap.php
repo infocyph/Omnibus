@@ -6,7 +6,10 @@ namespace Infocyph\Omnibus\Scheduling;
 
 final readonly class MessageFactoryMap
 {
-    /** @param array<string, callable(): object> $factories */
+    /**
+     * @param array<string, callable(): object> $factories
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $factories)
     {
         foreach ($factories as $key => $factory) {
@@ -14,6 +17,9 @@ final readonly class MessageFactoryMap
         }
     }
 
+    /**
+     * @throws MessageFactoryNotFound
+     */
     public function create(string $key): object
     {
         $factory = $this->factories[$key]
@@ -24,6 +30,9 @@ final readonly class MessageFactoryMap
         return $factory();
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $key, mixed $factory): void
     {
         if (

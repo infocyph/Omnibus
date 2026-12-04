@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Integration\Broker;
 
 final readonly class BrokerDelivery
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $receipt,
         public string $messageId,

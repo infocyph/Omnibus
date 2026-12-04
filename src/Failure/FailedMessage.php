@@ -11,6 +11,9 @@ final readonly class FailedMessage
 {
     public string $reason;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function __construct(
         public string $id,
         public string $queue,
@@ -37,6 +40,9 @@ final readonly class FailedMessage
         $this->reason = FailureInput::reason($reason);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function decoded(
         string $id,
         string $queue,
@@ -59,6 +65,9 @@ final readonly class FailedMessage
         );
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function undecodable(
         string $id,
         string $queue,

@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Failure;
 
 final readonly class FailureRetryClaim
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public FailedMessage $failure,
         public string $token,

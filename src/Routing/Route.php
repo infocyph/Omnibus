@@ -8,6 +8,9 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class Route
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $transport = 'sync',
         public string $queue = 'default',
