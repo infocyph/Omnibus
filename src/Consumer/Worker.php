@@ -139,10 +139,11 @@ final class Worker
         $this->assertSignalSupport();
         foreach ([SIGTERM, SIGINT] as $signal) {
             $handler = pcntl_signal_get_handler($signal);
-            if (is_string($handler) && !is_callable($handler)) {
-                throw new \RuntimeException('Unable to restore an invalid previous signal handler.');
-            }
-            $this->previousSignalHandlers[$signal] = $handler;
+            $this->previousSignalHandlers[$signal] = is_callable($handler) ? $handler : match ($handler) {
+                SIG_DFL => SIG_DFL,
+                SIG_IGN => SIG_IGN,
+                default => throw new \RuntimeException('Unable to restore an invalid previous signal handler.'),
+            };
         }
         $this->previousAsyncSignals = pcntl_async_signals();
         pcntl_async_signals(true);
