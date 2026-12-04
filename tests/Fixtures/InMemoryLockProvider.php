@@ -68,6 +68,9 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         return $refreshed;
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     #[\Override]
     public function release(?LockHandle $handle): void
     {

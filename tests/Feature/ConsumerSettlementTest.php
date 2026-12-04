@@ -221,6 +221,9 @@ test('poison reservations prefer their stable message identity over unsafe provi
         #[\Override]
         public function acknowledge(Reservation $reservation): void {}
 
+        /**
+         * @throws \InvalidArgumentException
+         */
         #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
         {

@@ -79,6 +79,9 @@ final readonly class FailingClaimReleaseWorkflowStore implements WorkflowStore
         return $this->inner->markHandled($id, $itemId, $index);
     }
 
+    /**
+     * @throws \LogicException
+     */
     #[\Override]
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {

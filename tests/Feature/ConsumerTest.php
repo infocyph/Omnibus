@@ -127,6 +127,9 @@ test('consumer rejects poison payloads once without invoking retry or handlers',
             throw new LogicException('Poison message '.$reservation->receipt.' cannot be acknowledged.');
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         */
         #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
         {

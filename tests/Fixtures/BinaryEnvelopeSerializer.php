@@ -18,6 +18,9 @@ final readonly class BinaryEnvelopeSerializer implements EnvelopeSerializer
         return new self(TestSerializer::make());
     }
 
+    /**
+     * @throws \UnexpectedValueException
+     */
     #[\Override]
     public function decode(string $payload): Envelope
     {

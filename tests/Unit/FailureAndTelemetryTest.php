@@ -100,6 +100,9 @@ test('failure retry claims exclude overlap, recover after expiry, and retain amb
         ->and($store->releaseRetry($current))->toBeTrue();
 
     $failingSender = new class implements Sender {
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -235,6 +238,9 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
             return 0;
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         */
         #[\Override]
         public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
         {
@@ -362,6 +368,9 @@ test('telemetry decorators expose queue and execution measurements only when sel
 
 test('telemetry exporter failures never change queue failure or handler outcomes', function (): void {
     $telemetry = new class implements TelemetrySink {
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
@@ -394,7 +403,7 @@ test('telemetry exporter failures never change queue failure or handler outcomes
 
     expect($transport->size('work'))->toBe(0)
         ->and($store->find('failed'))->not->toBeNull()
-        ->and(fn() => $scope->run(
+        ->and(fn(): mixed => $scope->run(
             new Envelope(new TestCommand('handler')),
             static fn() => throw new DomainException('original handler failure'),
         ))->toThrow(DomainException::class, 'original handler failure')

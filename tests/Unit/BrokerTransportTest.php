@@ -56,6 +56,9 @@ test('broker transport rejects capabilities the selected provider does not offer
 });
 
 test('broker transport rejects provider over-delivery and invalid yielded values', function (mixed $delivery): void {
+    if (PHP_SAPI !== 'cli') {
+        throw new \RuntimeException('Broker fixture requires the CLI test runner.');
+    }
     $backend = $this->createStub(BrokerBackend::class);
     $backend->method('capabilities')->willReturn(new BrokerCapabilities(true, true, false, 10));
     $backend->method('receive')->willReturn([$delivery, $delivery]);

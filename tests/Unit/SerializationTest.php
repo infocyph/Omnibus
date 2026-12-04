@@ -29,6 +29,9 @@ use ReflectionClass;
 use stdClass;
 use UnexpectedValueException;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusSerializer(): JsonEnvelopeSerializer
 {
     return new JsonEnvelopeSerializer(

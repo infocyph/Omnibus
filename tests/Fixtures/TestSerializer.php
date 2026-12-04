@@ -26,6 +26,9 @@ final class TestSerializer
         return $value;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function make(): JsonEnvelopeSerializer
     {
         return new JsonEnvelopeSerializer(

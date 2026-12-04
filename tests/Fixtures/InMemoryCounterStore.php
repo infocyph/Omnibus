@@ -78,6 +78,9 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function assertKey(string $key): void
     {
         if (preg_match('/^[A-Za-z0-9_.-]+$/D', $key) !== 1) {

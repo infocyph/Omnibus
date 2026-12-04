@@ -23,6 +23,9 @@ use Infocyph\Omnibus\Transport\ReservationReceipt;
 use InvalidArgumentException;
 use UnexpectedValueException;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusRedisSerializer(): JsonEnvelopeSerializer
 {
     return new JsonEnvelopeSerializer(
