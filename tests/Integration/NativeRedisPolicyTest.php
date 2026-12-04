@@ -44,7 +44,7 @@ test('native Redis-compatible counters execute rate-limit and circuit-breaker po
         $redis->auth($password);
     }
 
-    $namespace = 'omnibus_'.$backend.'_policy_'.getmypid();
+    $namespace = 'omnibus_'.$backend.'_policy_'.(getmypid() ?: throw new RuntimeException('Unable to resolve integration process ID.'));
     $counters = AtomicCounters::redis($namespace, client: $redis);
     $locks = new RedisLockProvider($redis, $namespace.':locks:');
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -59,7 +59,7 @@ test('native Redis-compatible counters execute rate-limit and circuit-breaker po
     );
 
     expect($rate->run($envelope, static fn(): string => 'allowed'))->toBe('allowed')
-        ->and(fn() => $rate->run($envelope, static fn(): string => 'blocked'))
+        ->and(fn(): mixed => $rate->run($envelope, static fn(): string => 'blocked'))
         ->toThrow(RateLimitExceeded::class);
 
     $circuit = new CircuitBreakerScope(
@@ -73,11 +73,11 @@ test('native Redis-compatible counters execute rate-limit and circuit-breaker po
         failureWindowSeconds: 30,
     );
 
-    expect(fn() => $circuit->run(
+    expect(fn(): mixed => $circuit->run(
         $envelope,
         static fn() => throw new RuntimeException('provider unavailable'),
     ))->toThrow(RuntimeException::class, 'provider unavailable')
-        ->and(fn() => $circuit->run($envelope, static fn(): string => 'blocked'))
+        ->and(fn(): mixed => $circuit->run($envelope, static fn(): string => 'blocked'))
         ->toThrow(CircuitOpen::class);
 
     $clock->advance('+3 seconds');
@@ -102,7 +102,7 @@ test('native Redis-compatible receive preflight leaves corrupt state unchanged',
         $redis->auth($password);
     }
 
-    $prefix = 'omnibus_' . $backend . '_transport_' . getmypid() . '_' . bin2hex(random_bytes(4));
+    $prefix = 'omnibus_' . $backend . '_transport_' . (getmypid() ?: throw new RuntimeException('Unable to resolve integration process ID.')) . '_' . bin2hex(random_bytes(4));
     $queue = 'work';
     $tag = sprintf('{%s:%s}', $prefix, $queue);
     $keys = [
@@ -196,7 +196,7 @@ test('native Redis-compatible circuit state fences an older success from a newer
         $redis->auth($password);
     }
 
-    $namespace = 'omnibus_' . $backend . '_circuit_fence_' . getmypid() . '_' . bin2hex(random_bytes(4));
+    $namespace = 'omnibus_' . $backend . '_circuit_fence_' . (getmypid() ?: throw new RuntimeException('Unable to resolve integration process ID.')) . '_' . bin2hex(random_bytes(4));
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $scope = new CircuitBreakerScope(
         new DirectExecutionScope(),
@@ -211,14 +211,14 @@ test('native Redis-compatible circuit state fences an older success from a newer
 
     try {
         expect($scope->run($envelope, function () use ($scope, $envelope): string {
-            expect(fn() => $scope->run(
+            expect(fn(): mixed => $scope->run(
                 $envelope,
                 static fn() => throw new RuntimeException('newer shared failure'),
             ))->toThrow(RuntimeException::class, 'newer shared failure');
 
             return 'older shared success';
         }))->toBe('older shared success')
-            ->and(fn() => $scope->run($envelope, static fn(): string => 'must remain open'))
+            ->and(fn(): mixed => $scope->run($envelope, static fn(): string => 'must remain open'))
             ->toThrow(CircuitOpen::class);
     } finally {
         $redis->close();

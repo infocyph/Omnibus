@@ -18,6 +18,7 @@ final class IntegrationEnvironment
      * @param list<string> $drivers
      * @param list<string>|null $availablePdoDrivers
      * @return list<string>
+     * @throws \RuntimeException
      */
     public static function configuredDatabaseDrivers(
         array $drivers,
@@ -59,6 +60,9 @@ final class IntegrationEnvironment
         return self::databaseConfigurationIssues($driver, $availablePdoDrivers, false) === [];
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     public static function memcachedConfigured(): bool
     {
         $services = self::requiredServices();
@@ -80,7 +84,10 @@ final class IntegrationEnvironment
         return $configured;
     }
 
-    /** @return array<string,array{string,string,string,string}> */
+    /**
+     * @return array<string,array{string,string,string,string}>
+     * @throws \RuntimeException
+     */
     public static function redisBackendCases(): array
     {
         $definitions = [
@@ -105,6 +112,7 @@ final class IntegrationEnvironment
      * @param array<string, array{string,string,string,string}> $definitions
      * @param list<string> $required
      * @return array<string,array{string,string,string,string}>
+     * @throws \RuntimeException
      */
     private static function configuredRedisCases(array $definitions, array $required): array
     {
@@ -130,6 +138,9 @@ final class IntegrationEnvironment
         return $configured;
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     private static function redisExtensionAvailable(bool $required): bool
     {
         if (extension_loaded('redis') && class_exists(\Redis::class)) {
@@ -144,7 +155,10 @@ final class IntegrationEnvironment
         return false;
     }
 
-    /** @return list<string> */
+    /**
+     * @return list<string>
+     * @throws \RuntimeException
+     */
     public static function requiredServices(): array
     {
         $manifest = getenv('INTEGRATION_SERVICES');
@@ -241,6 +255,7 @@ final class IntegrationEnvironment
      * @param list<string> $drivers
      * @param list<string> $services
      * @return list<string>
+     * @throws \RuntimeException
      */
     private static function requiredDatabaseDrivers(array $drivers, array $services): array
     {

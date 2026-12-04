@@ -40,6 +40,9 @@ use RuntimeException;
 use WeakMap;
 use WeakReference;
 
+/**
+ * @throws InvalidArgumentException
+ */
 function omnibusRunwireRuntime(int $generation = 1, bool $coroutines = false): RuntimeContext
 {
     return RuntimeContext::fromCapabilities(
@@ -77,6 +80,9 @@ test('Runwire binding forwards exact host identities and restores every borrowed
             private Connection $connection,
         ) {}
 
+        /**
+         * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -165,6 +171,9 @@ test('late adapter registration in a bound callback still forwards nested dispat
 
         public function __construct(private Connection $connection) {}
 
+        /**
+         * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -278,7 +287,7 @@ test('one Consumer can be reused across completed Runwire requests without retai
         runwire: $binding,
     );
 
-    foreach (['first', 'second'] as $index => $requestId) {
+    foreach (['first', 'second'] as $requestId) {
         $request = RequestContext::create($runtime, requestId: $requestId);
         $transport->send(new Envelope(new TestCommand($requestId)), 'work');
         $consumer->withRunwire(
@@ -348,7 +357,7 @@ test('an already bound Fiber cannot resume with an obsolete Runwire generation',
     };
     $fiber = new Fiber(function () use ($binding, $first, $probe): void {
         $binding->withRunwire($first, function () use ($binding, $probe): void {
-            Fiber::suspend();
+            expect(Fiber::suspend())->toBeNull();
             $binding->run(static function () use ($probe): void {
                 $probe->performedBusinessWork = true;
             });
@@ -359,7 +368,7 @@ test('an already bound Fiber cannot resume with an obsolete Runwire generation',
     expect($fiber->isSuspended())->toBeTrue();
     $binding->withRunwire($newer, static fn(): null => null);
 
-    expect(fn() => $fiber->resume())->toThrow(LogicException::class, 'Stale')
+    expect(fn(): mixed => $fiber->resume())->toThrow(LogicException::class, 'Stale')
         ->and($probe->performedBusinessWork)->toBeFalse()
         ->and($fiber->isTerminated())->toBeTrue()
         ->and($binding->runtime())->toBeNull();
@@ -445,9 +454,7 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid') && functio
 
             $status = 0;
             $reaped = pcntl_waitpid($pid, $status);
-            if (!is_int($status)) {
-                throw new RuntimeException('Child wait returned an invalid status.');
-            }
+            /** @var int $status */
             expect($reaped)->toBe($pid)
                 ->and(pcntl_wifsignaled($status))->toBeTrue()
                 ->and(pcntl_wtermsig($status))->toBe(SIGUSR1);
@@ -621,12 +628,17 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     });
     $sender = new class($binding) implements Sender {
         public function __construct(private RunwireBinding $binding) {}
+        /**
+         * @throws LogicException
+         * @throws \Infocyph\Runwire\Exception\CancelledException
+         * @throws Throwable
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
             $request = $this->binding->request();
-            Fiber::suspend($request);
+            expect(Fiber::suspend($request))->toBeNull();
             expect($this->binding->request())->toBe($request);
             $this->binding->checkpoint();
 
@@ -641,7 +653,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     try {
         expect($first->start())->toBe($one)->and($second->start())->toBe($two);
         $one->cancel(CancellationReason::HOST_CANCELLED);
-        expect(fn() => $first->resume())->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
+        expect(fn(): mixed => $first->resume())->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
         $second->resume();
         expect($second->getReturn())->toBeInstanceOf(Envelope::class)
             ->and($binding->request())->toBeNull();

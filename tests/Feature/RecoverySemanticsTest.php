@@ -40,6 +40,9 @@ use Infocyph\Runwire\RuntimeContext;
 use LogicException;
 use RuntimeException;
 
+/**
+ * @throws InvalidArgumentException
+ */
 function omnibusRecoveryRuntime(): RuntimeContext
 {
     return RuntimeContext::fromCapabilities(
@@ -80,7 +83,7 @@ test('late host cancellation settles completed side effects before stopping pref
         runwire: $binding,
     );
 
-    expect(fn() => $consumer->withRunwire(
+    expect(fn(): mixed => $consumer->withRunwire(
         $runtime,
         fn() => $consumer->run('work', limit: 2, visibilitySeconds: 1),
         $request,
@@ -116,7 +119,7 @@ test('host cancellation thrown during a handler is never converted into an autom
         runwire: $binding,
     );
 
-    expect(fn() => $consumer->withRunwire(
+    expect(fn(): mixed => $consumer->withRunwire(
         $runtime,
         fn() => $consumer->run('work', visibilitySeconds: 1),
         $request,
@@ -143,6 +146,9 @@ test('ambiguous failed-message retry keeps its claim until expiry', function ():
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -174,6 +180,9 @@ test('ambiguous workflow dispatch retains the attempted claim but releases unatt
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -219,6 +228,12 @@ test('workflow confirmation failures release only unattempted dispatch claims im
 
         public function __construct(private readonly InMemoryWorkflowStore $store) {}
 
+        /**
+         * @throws \Infocyph\Omnibus\Workflow\WorkflowInconsistentDelivery
+         * @throws \Infocyph\Omnibus\Workflow\WorkflowNotFound
+         * @throws LogicException
+         * @throws \OutOfBoundsException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -262,6 +277,9 @@ test('ambiguous unique send holds the detached lease until its TTL expires', fun
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {

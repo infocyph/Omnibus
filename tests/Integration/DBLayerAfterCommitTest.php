@@ -28,6 +28,10 @@ use Infocyph\Runwire\RuntimeContext;
 use LogicException;
 use RuntimeException;
 
+/**
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \InvalidArgumentException
+ */
 function omnibusSqliteConnection(): Connection
 {
     return new Connection(ConnectionConfig::fromArray([
@@ -209,8 +213,12 @@ test('DBLayer integration discards nested rollback callbacks and cannot roll bac
 
     $connection->statement('CREATE TABLE committed_state (id INTEGER PRIMARY KEY)');
     $failing = new class implements Sender {
+        /**
+         * @throws LogicException
+         * @throws RuntimeException
+         */
         #[\Override]
-        public function send(Envelope $envelope, string $queue): Envelope
+        public function send(Envelope $envelope, string $queue): never
         {
             if (!$envelope->message instanceof TestCommand || $queue !== 'default') {
                 throw new LogicException('Unexpected after-commit dispatch.');
@@ -227,7 +235,7 @@ test('DBLayer integration discards nested rollback callbacks and cannot roll bac
         ),
     );
 
-    expect(fn() => $connection->transaction(function (Connection $connection) use ($failingDispatcher): void {
+    expect(fn(): mixed => $connection->transaction(function (Connection $connection) use ($failingDispatcher): void {
         $connection->insert('INSERT INTO committed_state (id) VALUES (?)', [1]);
         $failingDispatcher->dispatch(new TestCommand('committed despite callback failure'));
     }))->toThrow(RuntimeException::class, 'after-commit callback failed')
