@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
+use DomainException;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
 use Infocyph\DBLayer\Exceptions\TransactionException;
@@ -42,6 +46,12 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowNotFound;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use InvalidArgumentException;
+use JsonException;
+use LogicException;
+use PDO;
+use RuntimeException;
+use Throwable;
 
 /** @return array{Connection, DBLayerTransport, DBLayerFailureStore, FrozenClock, JsonEnvelopeSerializer} */
 function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null): array
@@ -663,6 +673,7 @@ test('a stale DBLayer workflow reservation cannot settle newer ownership', funct
 test('transparent transport decorators preserve DBLayer atomic workflow settlement', function (string $decorators): void {
     [$connection, $transport, , $clock, $serializer] = omnibusDatabaseQueue();
     $sink = new class implements TelemetrySink {
+        #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void {}
     };
     $decorated = match ($decorators) {
