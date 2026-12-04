@@ -35,6 +35,9 @@ final class RecordingSender implements Sender
         return $count;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {

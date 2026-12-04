@@ -362,6 +362,7 @@ function concurrentHttp(string $name, string $url, int $concurrency, int $status
  * @return array<string,mixed>
  * @throws RuntimeException When monitoring fails or reports invalid data.
  * @throws JsonException When client or monitor JSON is malformed.
+ * @throws InvalidArgumentException When benchmark configuration is invalid.
  */
 function observedHttp(
     string $name,

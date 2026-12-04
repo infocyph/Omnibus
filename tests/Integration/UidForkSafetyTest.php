@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
+use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
 use Infocyph\UID\ULID;
+use RuntimeException;
 
 test('UID 6 resets monotonic state after fork without changing canonical IDs', function (): void {
     $fixed = new DateTimeImmutable('2026-01-01T00:00:00+00:00');
@@ -32,7 +37,7 @@ test('UID 6 resets monotonic state after fork without changing canonical IDs', f
         $parentId = ULID::generateMonotonic($fixed);
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
-        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
+        $status = IntegrationEnvironment::waitStatus($status);
         expect($reaped)->toBe($pid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);

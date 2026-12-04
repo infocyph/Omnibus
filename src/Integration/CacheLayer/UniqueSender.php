@@ -38,6 +38,7 @@ final readonly class UniqueSender implements Sender
     /**
      * @throws DuplicateMessage
      * @throws \InvalidArgumentException
+     * @throws \UnexpectedValueException
      */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope

@@ -13,6 +13,9 @@ final readonly class BinaryEnvelopeSerializer implements EnvelopeSerializer
 
     public function __construct(private EnvelopeSerializer $inner) {}
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function make(): self
     {
         return new self(TestSerializer::make());

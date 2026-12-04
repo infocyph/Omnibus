@@ -37,6 +37,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
 
     /**
      * @throws WorkflowNotFound When the requested workflow does not exist.
+     * @throws \InvalidArgumentException
      */
     #[\Override]
     public function cancel(string $id): WorkflowTransition
@@ -106,7 +107,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
     public function confirmDispatched(string $id, string $itemId, string $claimToken): void
     {
         $workflow = &$this->workflow($id);
-        $entry = &$workflow['items'][$this->indexByItem($workflow, $itemId)];
+        $entry = &$this->entry($workflow, $this->indexByItem($workflow, $itemId));
         if (
             $entry['status'] !== WorkflowItemStatus::Dispatching
             || $entry['claim_token'] !== $claimToken
@@ -146,6 +147,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
      * @throws WorkflowNotFound When the requested workflow does not exist.
      * @throws \OutOfBoundsException When the requested workflow item does not exist.
      * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     * @throws \InvalidArgumentException
      */
     #[\Override]
     public function fail(string $id, string $itemId, int $index): WorkflowTransition
@@ -187,6 +189,9 @@ final class InMemoryWorkflowStore implements WorkflowStore
         );
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     #[\Override]
     public function find(string $id): ?WorkflowState
     {
@@ -275,7 +280,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {
         $workflow = &$this->workflow($id);
-        $entry = &$workflow['items'][$this->indexByItem($workflow, $itemId)];
+        $entry = &$this->entry($workflow, $this->indexByItem($workflow, $itemId));
         if (
             $entry['status'] !== WorkflowItemStatus::Dispatching
             || $entry['claim_token'] !== $claimToken
@@ -291,6 +296,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
      * @throws WorkflowNotFound When the requested workflow does not exist.
      * @throws \OutOfBoundsException When the requested workflow item does not exist.
      * @throws WorkflowInconsistentDelivery When an item's identity or state conflicts with its delivery.
+     * @throws \InvalidArgumentException
      */
     #[\Override]
     public function succeed(string $id, string $itemId, int $index): WorkflowTransition
@@ -581,6 +587,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
      *     status: WorkflowStatus,
      *     items: list<array{item: WorkflowItem,status: WorkflowItemStatus,claim_token: string|null,claim_until: int|null}>
      * } $workflow
+     * @throws \InvalidArgumentException
      */
     private function state(string $id, array $workflow): WorkflowState
     {

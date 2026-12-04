@@ -283,6 +283,9 @@ test('decoded failures without a message stamp normalize unsafe provider receipt
         #[\Override]
         public function acknowledge(Reservation $reservation): void {}
 
+        /**
+         * @throws \InvalidArgumentException
+         */
         #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable
         {
