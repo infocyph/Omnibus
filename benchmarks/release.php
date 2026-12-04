@@ -381,6 +381,7 @@ function observedHttp(
     ], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $directory);
     if (!is_resource($monitor)) {
         rmdir($directory);
+
         throw new RuntimeException('Unable to launch host RSS/CPU sampling process.');
     }
 
