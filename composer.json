@@ -27,15 +27,19 @@
         "psr/event-dispatcher": "^1.0"
     },
     "require-dev": {
+        "ext-filter": "*",
+        "ext-pdo": "*",
         "infocyph/cachelayer": "^4.2",
         "infocyph/dblayer": "^6.2",
         "infocyph/phpforge": "dev-main@dev",
         "infocyph/runwire": "^4.0.1"
     },
     "suggest": {
+        "ext-filter": "Required for DBLayer and Redis transport numeric backend validation.",
         "ext-memcached": "Optional for Memcached-backed uniqueness and overlap leases.",
         "ext-msgpack": "One option for a CallbackEnvelopeSerializer binary codec.",
         "ext-pcntl": "Required for standalone native worker pools and explicit Worker signal handling.",
+        "ext-pdo": "Required for optional DBLayer-backed queues, failure stores, and workflows.",
         "ext-posix": "Required for standalone process signaling and native/Runwire worker-pool supervision.",
         "ext-redis": "Required by the native Redis/Valkey transport.",
         "aws/aws-sdk-php": "One option for implementing the native SQS backend boundary.",

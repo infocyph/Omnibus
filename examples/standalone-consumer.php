@@ -59,6 +59,7 @@ function assertExampleEffects(array $effects, array $events, array $expected): v
 }
 
 $clock = new class implements ClockInterface {
+    #[\Override]
     public function now(): DateTimeImmutable
     {
         return new DateTimeImmutable('now', new DateTimeZone('UTC'));
@@ -98,11 +99,13 @@ $consumer = new Consumer(
 $lifecycle = new class implements WorkerLifecycle {
     public int $heartbeats = 0;
 
+    #[\Override]
     public function heartbeat(): void
     {
         $this->heartbeats++;
     }
 
+    #[\Override]
     public function stopRequested(): bool
     {
         return false;

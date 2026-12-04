@@ -12,6 +12,7 @@ test('broadcast handler delegates a bounded provider-neutral message', function 
         /** @var list<Broadcast> */
         public array $sent = [];
 
+        #[\Override]
         public function broadcast(Broadcast $broadcast): void
         {
             $this->sent[] = $broadcast;

@@ -36,8 +36,10 @@ final class WorkerPoolBenchmarkLifecycle implements WorkerLifecycle
         $this->stop = $stop(...);
     }
 
+    #[\Override]
     public function heartbeat(): void {}
 
+    #[\Override]
     public function stopRequested(): bool
     {
         return ($this->stop)();

@@ -23,6 +23,7 @@ final readonly class MiddlewareBenchmarkMessage
 
 final class PassthroughBenchmarkMiddleware implements HandlerMiddleware
 {
+    #[\Override]
     public function process(
         object $message,
         Envelope $envelope,

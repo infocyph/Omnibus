@@ -120,6 +120,7 @@ try {
         $tables['queue'],
     );
     $oldClock = new class implements ClockInterface {
+        #[\Override]
         public function now(): DateTimeImmutable
         {
             return new DateTimeImmutable('-30 days');

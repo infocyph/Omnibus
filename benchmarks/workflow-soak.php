@@ -32,6 +32,7 @@ final class WorkflowSoakClock implements ClockInterface
         $this->now = $this->now->modify($modifier);
     }
 
+    #[\Override]
     public function now(): DateTimeImmutable
     {
         return $this->now;
@@ -47,6 +48,7 @@ final class WorkflowSoakSender implements Sender
 
     public function __construct(private ?int $failAt = null) {}
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         if ($queue === '') {
