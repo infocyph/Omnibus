@@ -5,8 +5,8 @@ declare(strict_types=1);
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
 use Infocyph\Omnibus\Handler\HandlerMap;
-use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Integration\Runwire\RunwireBinding;
+use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Transport\SyncTransport;
 use Infocyph\Omnibus\Transport\TransportRegistry;
@@ -19,7 +19,9 @@ require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
 
 final readonly class ExampleForwardedMessage
 {
-    public function __construct(public int $value) {}
+    public function __construct(
+        public int $value,
+    ) {}
 }
 
 /** @throws RuntimeException */
