@@ -2,14 +2,16 @@
 
 declare(strict_types=1);
 
-use Infocyph\Omnibus\Envelope\HandledStamp;
+namespace Infocyph\Omnibus\Tests\Unit;
+
 use Infocyph\Omnibus\Envelope\DelayStamp;
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Envelope\RouteStamp;
-use Infocyph\Omnibus\Handler\HandlerMap;
-use Infocyph\Omnibus\Handler\HandlerInvoker;
 use Infocyph\Omnibus\Handler\AmbiguousHandler;
+use Infocyph\Omnibus\Handler\HandlerInvoker;
+use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Routing\AmbiguousRoute;
 use Infocyph\Omnibus\Routing\Route;
@@ -21,6 +23,7 @@ use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\SyncTransport;
 use Infocyph\Omnibus\Transport\TransportRegistry;
 use Infocyph\Omnibus\Transport\UnsupportedDelay;
+use Stringable;
 
 test('message bus dispatches synchronously through an explicit handler map', function (): void {
     $handlers = new HandlerMap([
@@ -39,6 +42,7 @@ test('message bus dispatches synchronously through an explicit handler map', fun
 
 test('route and handler maps resolve interface mappings', function (): void {
     $message = new class implements Stringable {
+        #[\Override]
         public function __toString(): string
         {
             return 'mapped';

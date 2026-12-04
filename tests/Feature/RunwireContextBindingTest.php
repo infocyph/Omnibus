@@ -2,8 +2,13 @@
 
 declare(strict_types=1);
 
-use Infocyph\CacheLayer\Integration\Runwire\RunwireIntegration as CacheRunwireIntegration;
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
+use DomainException;
+use Fiber;
 use Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext;
+use Infocyph\CacheLayer\Integration\Runwire\RunwireIntegration as CacheRunwireIntegration;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
 use Infocyph\Omnibus\Consumer\Consumer;
@@ -30,6 +35,10 @@ use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use LogicException;
+use RuntimeException;
+use WeakMap;
+use WeakReference;
 
 function omnibusRunwireRuntime(int $generation = 1, bool $coroutines = false): RuntimeContext
 {
@@ -68,6 +77,7 @@ test('Runwire binding forwards exact host identities and restores every borrowed
             private Connection $connection,
         ) {}
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -155,6 +165,7 @@ test('late adapter registration in a bound callback still forwards nested dispat
 
         public function __construct(private Connection $connection) {}
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -187,6 +198,7 @@ test('a host can bind CacheLayer after entering Omnibus and forward the nested o
     $sender = new class implements Sender {
         public ?RunwireExecutionContext $observed = null;
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -609,6 +621,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     });
     $sender = new class($binding) implements Sender {
         public function __construct(private RunwireBinding $binding) {}
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
