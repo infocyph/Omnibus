@@ -13,7 +13,10 @@ final readonly class OverlapProtectionScope implements ExecutionScope
     /** @var \Closure(Envelope):string */
     private \Closure $key;
 
-    /** @param callable(Envelope):string $key */
+    /**
+     * @param callable(Envelope):string $key
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private ExecutionScope $inner,
         private LockProviderInterface $locks,
@@ -32,6 +35,12 @@ final readonly class OverlapProtectionScope implements ExecutionScope
         $this->key = $key(...);
     }
 
+    /**
+     * @throws MessageOverlap
+     * @throws OverlapLeaseLostAfterExecution
+     * @throws CoordinationCleanupFailedAfterExecution
+     * @throws \Throwable
+     */
     #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {

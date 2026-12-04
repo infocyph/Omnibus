@@ -16,6 +16,9 @@ use Psr\Clock\ClockInterface;
 
 final readonly class ObservedTransport implements AtomicWorkflowTransport, Transport
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private Transport $inner,
         private TelemetrySink $telemetry,
@@ -34,6 +37,9 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         $this->record('queue.acknowledged', 1, $this->attributes($reservation->queue));
     }
 
+    /**
+     * @throws \LogicException
+     */
     #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
@@ -141,6 +147,9 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return ['transport' => $this->transport, 'queue' => $queue];
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function microseconds(): int
     {
         return Time::fromDate($this->clock->now());

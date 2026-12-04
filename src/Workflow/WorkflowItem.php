@@ -11,6 +11,10 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class WorkflowItem
 {
+    /**
+     * @throws \InvalidArgumentException
+     * @throws WorkflowInconsistentDelivery
+     */
     public function __construct(
         public string $workflowId,
         public string $itemId,
@@ -44,7 +48,10 @@ final readonly class WorkflowItem
         }
     }
 
-    /** @return array{kind:'batch'|'chain',workflow_id:string,item_id:string,index:int}|null */
+    /**
+     * @return array{kind:'batch'|'chain',workflow_id:string,item_id:string,index:int}|null
+     * @throws WorkflowInconsistentDelivery
+     */
     public static function identity(Envelope $envelope): ?array
     {
         $batches = $envelope->all(BatchStamp::class);

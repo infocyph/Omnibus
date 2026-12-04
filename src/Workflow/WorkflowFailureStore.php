@@ -15,6 +15,10 @@ final readonly class WorkflowFailureStore implements FailureStore
         private WorkflowCoordinator $workflows,
     ) {}
 
+    /**
+     * @throws WorkflowInconsistentDelivery
+     * @throws \Throwable
+     */
     #[\Override]
     public function add(FailedMessage $failure): void
     {

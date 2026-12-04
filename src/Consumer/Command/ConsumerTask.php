@@ -11,6 +11,12 @@ final readonly class ConsumerTask
 {
     public function __construct(private Consumer $consumer) {}
 
+    /**
+     * @throws \LogicException
+     * @throws \Infocyph\Runwire\Exception\CancelledException
+     * @throws \InvalidArgumentException
+     * @throws \Throwable
+     */
     public function run(ConsumeRequest $request): ConsumerResult
     {
         return $this->consumer->run(

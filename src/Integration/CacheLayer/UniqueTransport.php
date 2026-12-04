@@ -37,6 +37,9 @@ final readonly class UniqueTransport implements AtomicWorkflowTransport, Transpo
         $this->releaseLease($reservation);
     }
 
+    /**
+     * @throws \LogicException
+     */
     #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
@@ -65,6 +68,10 @@ final readonly class UniqueTransport implements AtomicWorkflowTransport, Transpo
         $this->releaseLease($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws LeaseLost
+     */
     #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {

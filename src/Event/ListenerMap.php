@@ -11,7 +11,10 @@ final class ListenerMap implements ListenerProviderInterface
     /** @var array<class-string, list<callable|ShouldQueue>> */
     private array $resolved = [];
 
-    /** @param array<class-string, list<callable|ShouldQueue>> $listeners */
+    /**
+     * @param array<class-string, list<callable|ShouldQueue>> $listeners
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $listeners = [])
     {
         foreach ($listeners as $type => $registered) {
@@ -45,6 +48,9 @@ final class ListenerMap implements ListenerProviderInterface
         return $this->resolved[$class] = $listeners;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $type, mixed $listeners): void
     {
         if (!is_string($type) || (!class_exists($type) && !interface_exists($type))) {

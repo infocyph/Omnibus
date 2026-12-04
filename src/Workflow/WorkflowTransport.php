@@ -15,6 +15,11 @@ final readonly class WorkflowTransport implements Transport
         private WorkflowCoordinator $workflows,
     ) {}
 
+    /**
+     * @throws WorkflowInconsistentDelivery
+     * @throws WorkflowPostSettlementFailure
+     * @throws \Throwable
+     */
     #[\Override]
     public function acknowledge(Reservation $reservation): void
     {

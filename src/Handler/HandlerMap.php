@@ -9,7 +9,10 @@ final class HandlerMap
     /** @var array<class-string, callable> */
     private array $resolved = [];
 
-    /** @param array<class-string, callable> $handlers */
+    /**
+     * @param array<class-string, callable> $handlers
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $handlers)
     {
         foreach ($handlers as $type => $handler) {
@@ -17,6 +20,10 @@ final class HandlerMap
         }
     }
 
+    /**
+     * @throws AmbiguousHandler
+     * @throws HandlerNotFound
+     */
     public function for(object $message): callable
     {
         $class = $message::class;
@@ -51,6 +58,9 @@ final class HandlerMap
         throw new HandlerNotFound(sprintf('No handler is registered for "%s".', $class));
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $type, mixed $handler): void
     {
         if (
