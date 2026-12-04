@@ -451,7 +451,20 @@ function httpBaselines(): array
     }
 }
 
-/** @return list<array<string,mixed>> */
+/**
+ * @return list<array<string,mixed>>
+ * @throws RuntimeException When durable benchmark setup or validation fails.
+ * @throws InvalidArgumentException When configuration or queue input is invalid.
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity fails.
+ * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database query fails.
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+ * @throws \Infocyph\DBLayer\Exceptions\TransactionException When reservation transaction fails.
+ * @throws \Infocyph\Runwire\Exception\CancelledException When a bound operation is cancelled.
+ * @throws LogicException When durable queue state is inconsistent.
+ * @throws UnexpectedValueException When a stored queue value is invalid.
+ * @throws Exception When identifier generation fails.
+ * @throws Throwable Propagated by DBLayer or a codec.
+ */
 function durableBaselines(): array
 {
     $path = tempnam(sys_get_temp_dir(), 'omnibus-durable-');

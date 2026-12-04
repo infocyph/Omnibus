@@ -28,7 +28,9 @@ final class RecordingWorkerLifecycle implements WorkerLifecycle
     public function heartbeat(): void
     {
         $this->heartbeats++;
-        ($this->onHeartbeat ?? static function (): void {})($this->heartbeats, $this);
+        if ($this->onHeartbeat !== null) {
+            ($this->onHeartbeat)($this->heartbeats, $this);
+        }
     }
 
     #[\Override]
@@ -36,6 +38,6 @@ final class RecordingWorkerLifecycle implements WorkerLifecycle
     {
         $this->stopChecks++;
 
-        return (bool) ($this->onStopRequested ?? static fn(): bool => false)($this->stopChecks, $this);
+        return $this->onStopRequested !== null && (bool) ($this->onStopRequested)($this->stopChecks, $this);
     }
 }

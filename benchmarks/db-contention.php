@@ -154,7 +154,7 @@ try {
     $explainSql = $driver === 'mysql'
         ? 'EXPLAIN ANALYZE SELECT id FROM omnibus_contention_messages WHERE queue_name = ? AND available_at <= ? AND (reserved_until IS NULL OR reserved_until <= ?) ORDER BY available_at, id LIMIT 100'
         : 'EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM omnibus_contention_messages WHERE queue_name = ? AND available_at <= ? AND (reserved_until IS NULL OR reserved_until <= ?) ORDER BY available_at, id LIMIT 100';
-    $now = (int) floor(microtime(true) * 1_000_000);
+    $now = (int) floor(microtime(true) * 1_000_000.0);
     $explainStatement = $connection->getPdo()->prepare($explainSql);
     $explainStatement->execute(['contention', $now, $now]);
     $executionPlan = $explainStatement->fetchAll(PDO::FETCH_ASSOC);
@@ -267,7 +267,7 @@ try {
         $reservationCount += $workerReservations;
         $totalReceiveNanoseconds += $workerNanoseconds;
         $workerMeanReceiveMilliseconds[] = $workerCalls > 0
-            ? ($workerNanoseconds / $workerCalls) / 1_000_000
+            ? ($workerNanoseconds / $workerCalls) / 1_000_000.0
             : 0.0;
         foreach ($workerLatencies as $latency) {
             if (!is_int($latency) || $latency < 0) {
@@ -282,7 +282,7 @@ try {
         if ($receiveLatencies === []) {
             return 0.0;
         }
-        $index = max(0, (int) ceil(count($receiveLatencies) * $ratio) - 1);
+        $index = max(0, (int) ceil((float) count($receiveLatencies) * $ratio) - 1);
 
         return $receiveLatencies[$index] / 1_000_000;
     };
@@ -293,14 +293,14 @@ try {
         'consumers' => $consumers,
         'depth' => $depth,
         'duration_seconds' => $elapsed,
-        'messages_per_second' => $acknowledged / $elapsed,
+        'messages_per_second' => (float) $acknowledged / (float) $elapsed,
         'receive_calls' => $receiveCalls,
         'reservation_count' => $reservationCount,
         'total_receive_ns' => $totalReceiveNanoseconds,
         'mean_receive_ms' => $receiveCalls > 0
-            ? ($totalReceiveNanoseconds / $receiveCalls) / 1_000_000
+            ? ($totalReceiveNanoseconds / $receiveCalls) / 1_000_000.0
             : 0.0,
-        'mean_receive_ms_per_worker' => array_sum($workerMeanReceiveMilliseconds) / $consumers,
+        'mean_receive_ms_per_worker' => array_sum($workerMeanReceiveMilliseconds) / (float) $consumers,
         'receive_p50_ms' => $percentile(0.50),
         'receive_p95_ms' => $percentile(0.95),
         'receive_p99_ms' => $percentile(0.99),

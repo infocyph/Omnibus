@@ -6,6 +6,7 @@ namespace Infocyph\Omnibus\Retry;
 
 final readonly class ExponentialRetryStrategy implements RetryStrategy
 {
+    /** @throws \InvalidArgumentException When retry settings violate supported bounds. */
     public function __construct(
         public int $maximumAttempts = 3,
         public float $initialDelaySeconds = 1.0,
@@ -29,6 +30,10 @@ final readonly class ExponentialRetryStrategy implements RetryStrategy
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException When the attempt is not positive.
+     * @throws \Random\RandomException When the random source fails.
+     */
     #[\Override]
     public function delaySeconds(int $attempt): float
     {
@@ -41,7 +46,7 @@ final readonly class ExponentialRetryStrategy implements RetryStrategy
         if ($this->multiplier === 1.0 || $this->initialDelaySeconds >= $this->maximumDelaySeconds) {
             $base = min($this->initialDelaySeconds, $this->maximumDelaySeconds);
         } else {
-            $growthLog = ($attempt - 1) * log($this->multiplier);
+            $growthLog = (float) ($attempt - 1) * log($this->multiplier);
             $limitLog = log($this->maximumDelaySeconds) - log($this->initialDelaySeconds);
             $base = $growthLog >= $limitLog
                 ? $this->maximumDelaySeconds
@@ -54,7 +59,7 @@ final readonly class ExponentialRetryStrategy implements RetryStrategy
             return $base;
         }
 
-        $factor = random_int(-1_000_000, 1_000_000) / 1_000_000;
+        $factor = random_int(-1_000_000, 1_000_000) / 1_000_000.0;
         $jittered = $base + ($base * $this->jitterRatio * $factor);
 
         return max(0.0, min($this->maximumDelaySeconds, $jittered));

@@ -57,12 +57,12 @@ function omnibusWorkerPoolMeasure(callable $operation): array
     if ($beforeUsage === false || $afterUsage === false) {
         throw new RuntimeException('Unable to measure worker pool CPU usage.');
     }
-    $cpuMs = (omnibusWorkerPoolCpuSeconds($afterUsage) - omnibusWorkerPoolCpuSeconds($beforeUsage)) * 1_000;
+    $cpuMs = (omnibusWorkerPoolCpuSeconds($afterUsage) - omnibusWorkerPoolCpuSeconds($beforeUsage)) * 1_000.0;
 
     return [
         'wall_ms' => $elapsed,
         'parent_cpu_ms' => $cpuMs,
-        'parent_cpu_ratio' => $elapsed > 0.0 ? $cpuMs / $elapsed : 0.0,
+        'parent_cpu_ratio' => $elapsed > 0.0 ? $cpuMs / (float) $elapsed : 0.0,
     ];
 }
 
@@ -226,7 +226,7 @@ function omnibusWorkerPoolRecycle(string $backend, int $cycles): array
 /** @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float} */
 function omnibusWorkerPoolIdle(string $backend, float $seconds): array
 {
-    $deadline = hrtime(true) + (int) round($seconds * 1_000_000_000);
+    $deadline = hrtime(true) + (int) round($seconds * 1_000_000_000.0);
     $lifecycle = new WorkerPoolBenchmarkLifecycle(
         static fn(): bool => hrtime(true) >= $deadline,
     );

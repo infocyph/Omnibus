@@ -96,7 +96,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
     {
         $this->inner->release($reservation, $delaySeconds);
         $this->record('queue.released', 1, $this->attributes($reservation->queue));
-        $this->record('queue.retry_delay_ms', $delaySeconds * 1_000, $this->attributes(
+        $this->record('queue.retry_delay_ms', $delaySeconds * 1_000.0, $this->attributes(
             $reservation->queue,
         ));
     }

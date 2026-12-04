@@ -93,7 +93,7 @@ try {
         'messages' => $messages,
         'consumers' => 2,
         'duration_seconds' => $elapsed,
-        'messages_per_second' => $messages / $elapsed,
+        'messages_per_second' => (float) $messages / (float) $elapsed,
         'queue_depth' => 0,
     ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL);
 } finally {

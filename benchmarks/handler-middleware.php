@@ -50,7 +50,7 @@ function benchmarkMiddleware(int $iterations, callable $operation): array
     $elapsed = hrtime(true) - $started;
 
     return [
-        'operations_per_second' => $iterations / ($elapsed / 1_000_000_000),
+        'operations_per_second' => (float) $iterations / ($elapsed / 1_000_000_000.0),
         'ns_per_operation' => $elapsed / $iterations,
         'peak_memory_bytes' => memory_get_peak_usage(true),
         'memory_growth_bytes' => memory_get_usage(true) - $memory,
@@ -79,7 +79,7 @@ foreach ([0, 1, 3, 5, 10] as $count) {
     $middleware = $count === 0
         ? []
         : array_map(
-            static fn(): HandlerMiddleware => new PassthroughBenchmarkMiddleware(),
+            static fn(mixed $_): HandlerMiddleware => new PassthroughBenchmarkMiddleware(),
             range(1, $count),
         );
     $invoker = new HandlerInvoker($handlers, $middleware);

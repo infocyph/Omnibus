@@ -54,7 +54,7 @@ function measure(int $iterations, callable $operation): array
     return [
         'iterations' => $iterations,
         'total_ms' => $elapsed / 1_000_000,
-        'operations_per_second' => $iterations / ($elapsed / 1_000_000_000),
+        'operations_per_second' => (float) $iterations / ($elapsed / 1_000_000_000.0),
         'ns_per_operation' => $elapsed / $iterations,
     ];
 }
@@ -73,7 +73,7 @@ function measureWithoutWarmup(int $iterations, callable $operation): array
     return [
         'iterations' => $iterations,
         'total_ms' => $elapsed / 1_000_000,
-        'operations_per_second' => $iterations / ($elapsed / 1_000_000_000),
+        'operations_per_second' => (float) $iterations / ($elapsed / 1_000_000_000.0),
         'ns_per_operation' => $elapsed / $iterations,
     ];
 }

@@ -122,7 +122,7 @@ final class Worker
         }
 
         $spread = $seconds * $ratio;
-        $random = random_int(0, 1_000_000) / 1_000_000;
+        $random = random_int(0, 1_000_000) / 1_000_000.0;
 
         return max(0.0, $seconds - $spread + (2.0 * $spread * $random));
     }

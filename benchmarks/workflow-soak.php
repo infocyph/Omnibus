@@ -161,7 +161,7 @@ fwrite(STDOUT, json_encode([
     'workflows' => $cycles,
     'items' => $cycles * 100,
     'duration_seconds' => $elapsed,
-    'items_per_second' => ($cycles * 100) / $elapsed,
+    'items_per_second' => (float) ($cycles * 100) / (float) $elapsed,
     'reconciliation_attempts' => $reconciliationAttempts,
     'reconciliation_errors' => $reconciliationErrors,
     'duplicate_handler_executions' => $duplicateHandlerExecutions,

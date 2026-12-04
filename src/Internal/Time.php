@@ -10,11 +10,13 @@ final class Time
 
     private function __construct() {}
 
+    /** @throws \InvalidArgumentException When the timestamp or duration exceeds supported bounds. */
     public static function add(int $timestamp, float $seconds): int
     {
         return $timestamp + self::duration($seconds, $timestamp);
     }
 
+    /** @throws \InvalidArgumentException When the timestamp or duration exceeds supported bounds. */
     public static function duration(float $seconds, int $base = 0): int
     {
         if (!is_finite($seconds) || $seconds < 0.0 || $base < 0) {
@@ -28,9 +30,10 @@ final class Time
             throw new \InvalidArgumentException('Duration exceeds the supported timestamp range.');
         }
 
-        return (int) round($seconds * self::MICROS_PER_SECOND);
+        return (int) round($seconds * (float) self::MICROS_PER_SECOND);
     }
 
+    /** @throws \InvalidArgumentException When the timestamp or duration exceeds supported bounds. */
     public static function fromDate(\DateTimeImmutable $date): int
     {
         $seconds = (int) $date->format('U');
@@ -38,9 +41,13 @@ final class Time
             throw new \InvalidArgumentException('Date is outside the supported timestamp range.');
         }
 
-        return $seconds * self::MICROS_PER_SECOND + (int) $date->format('u');
+        return $seconds * (float) self::MICROS_PER_SECOND + (int) $date->format('u');
     }
 
+    /**
+     * @throws \InvalidArgumentException When the timestamp is negative.
+     * @throws \UnexpectedValueException When the date cannot be represented.
+     */
     public static function toDate(int $microseconds): \DateTimeImmutable
     {
         if ($microseconds < 0) {
