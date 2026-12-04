@@ -12,6 +12,20 @@ use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 
 final class TestSerializer
 {
+    /**
+     * @param array<string, mixed> $data
+     * @throws \UnexpectedValueException
+     */
+    public static function stringField(array $data, string $key, string $default = ''): string
+    {
+        $value = $data[$key] ?? $default;
+        if (!is_string($value)) {
+            throw new \UnexpectedValueException('Expected string fixture field: ' . $key);
+        }
+
+        return $value;
+    }
+
     public static function make(): JsonEnvelopeSerializer
     {
         return new JsonEnvelopeSerializer(
@@ -20,7 +34,7 @@ final class TestSerializer
                     'test.command.v1',
                     TestCommand::class,
                     static fn(TestCommand $message): array => ['value' => $message->value],
-                    static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                    static fn(array $data): TestCommand => new TestCommand(self::stringField($data, 'value')),
                 ),
             ]),
             new StampCodecRegistry(CoreStampCodecs::all()),

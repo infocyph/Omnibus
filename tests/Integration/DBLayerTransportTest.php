@@ -70,7 +70,7 @@ function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -89,8 +89,10 @@ function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null
 /**
  * Run an operation while another process holds SQLite's write lock.
  *
+ * @template T
  * @param array<string, mixed> $configuration
- * @param callable():mixed $operation
+ * @param callable():T $operation
+ * @return T
  */
 function omnibusWithSqliteWriteLock(array $configuration, callable $operation, int $holdMicroseconds): mixed
 {
@@ -126,14 +128,33 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
 
         return $operation();
     } finally {
-        pcntl_waitpid($pid, $status);
+        $status = 0;
+        $reaped = pcntl_waitpid($pid, $status);
         if (is_file($ready)) {
             unlink($ready);
         }
-        if (!pcntl_wifsignaled($status) || pcntl_wtermsig($status) !== SIGTERM) {
+        if ($reaped !== $pid || !pcntl_wifsignaled($status) || pcntl_wtermsig($status) !== SIGTERM) {
             throw new RuntimeException('SQLite lock holder failed.');
         }
     }
+}
+
+/**
+ * @return array{total:int,committed:int,rolled_back:int,deadlocks:int}
+ */
+function omnibusTransactionCounts(Connection $connection): array
+{
+    $stats = $connection->transactionStats();
+    if ($stats === []) {
+        throw new RuntimeException('Expected transaction statistics after a database operation.');
+    }
+
+    return [
+        'total' => $stats['total'],
+        'committed' => $stats['committed'],
+        'rolled_back' => $stats['rolled_back'],
+        'deadlocks' => $stats['deadlocks'],
+    ];
 }
 
 function omnibusTerminateSqliteLockHolder(int $signal): never
@@ -304,7 +325,7 @@ test('DBLayer alone bounds transaction retries and can succeed on a later attemp
 
                 expect($reservations)->toHaveCount(1);
 
-                $stats = $connection->transactionStats();
+                $stats = omnibusTransactionCounts($connection);
                 expect($connection->resetRuntimeStateForReuse())->toBeTrue();
                 $connection->disconnect();
 
@@ -353,7 +374,7 @@ test('DBLayer alone exhausts transaction retries without Omnibus amplification',
 
                 expect(fn() => [...$transport->receive('work')])->toThrow(TransactionException::class);
 
-                $stats = $connection->transactionStats();
+                $stats = omnibusTransactionCounts($connection);
                 expect($connection->resetRuntimeStateForReuse())->toBeTrue();
                 $connection->disconnect();
 
@@ -572,11 +593,11 @@ test('DBLayer workflow domain failures escape without transaction replay', funct
     $beforeClaim = $connection->transactionStats()['total'] ?? 0;
 
     expect(fn() => $store->claimPending($missingId))->toThrow(WorkflowNotFound::class);
-    $afterClaim = $connection->transactionStats()['total'];
+    $afterClaim = omnibusTransactionCounts($connection)['total'];
 
     expect(fn() => $store->succeed($missingId, '01MISSINGITEM0000000000000', 0))
         ->toThrow(WorkflowNotFound::class);
-    $afterTransition = $connection->transactionStats()['total'];
+    $afterTransition = omnibusTransactionCounts($connection)['total'];
 
     expect($afterClaim - $beforeClaim)->toBe(1)
         ->and($afterTransition - $afterClaim)->toBe(1)
@@ -606,11 +627,11 @@ test('DBLayer atomic settlement rolls back queue deletion unless the item is han
     $coordinator = new WorkflowCoordinator($store, $transport);
     $id = $coordinator->batch([new TestCommand('not-handled')], 'work');
     $reservation = [...$transport->receive('work', visibilitySeconds: 1)][0];
-    $transactionsBefore = $connection->transactionStats()['total'];
+    $transactionsBefore = omnibusTransactionCounts($connection)['total'];
 
     expect(fn() => $transport->acknowledgeWorkflow($reservation, $store))
         ->toThrow(WorkflowInconsistentDelivery::class);
-    $transactionsAfter = $connection->transactionStats()['total'];
+    $transactionsAfter = omnibusTransactionCounts($connection)['total'];
     $clock->advance('+2 seconds');
     expect($transport->size('work'))->toBe(1)
         ->and($store->find($id)?->status)->toBe(WorkflowStatus::Running)
@@ -650,6 +671,7 @@ test('transparent transport decorators preserve DBLayer atomic workflow settleme
             $clock,
             'database',
         ),
+        default => throw new InvalidArgumentException('Unknown transport decorator scenario.'),
     };
     $store = new DBLayerWorkflowStore($connection, $serializer);
     $coordinator = new WorkflowCoordinator($store, $decorated);
@@ -675,7 +697,10 @@ test('poison workflow payloads terminalize by durable message metadata without d
         'SELECT id, message_id FROM omnibus_messages WHERE queue_name = ? ORDER BY id ASC LIMIT 1',
         ['work'],
     )[0];
-    $messageId = (string) $row['message_id'];
+    $messageId = $row['message_id'] ?? null;
+    if (!is_string($messageId) || $messageId === '') {
+        throw new RuntimeException('Missing durable message identity.');
+    }
     $item = $store->findItemByMessageId($messageId)
         ?? throw new RuntimeException('Workflow item metadata was not persisted.');
     $connection->update('UPDATE omnibus_messages SET payload = ? WHERE id = ?', ['{broken', $row['id']]);

@@ -79,7 +79,12 @@ test('handler middleware may transform or short circuit results', function (): v
             HandlerContext $context,
             callable $next,
         ): mixed {
-            return 'transformed-' . $next($message, $envelope, $context);
+            $result = $next($message, $envelope, $context);
+            if (!is_string($result)) {
+                throw new LogicException('Expected a string handler result.');
+            }
+
+            return 'transformed-' . $result;
         }
     };
     $shortCircuit = new class implements HandlerMiddleware {
@@ -89,7 +94,7 @@ test('handler middleware may transform or short circuit results', function (): v
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
 
@@ -135,7 +140,7 @@ test('handler and middleware exceptions propagate unchanged', function (): void 
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
 
@@ -172,15 +177,14 @@ test('handler invoker materializes and validates middleware once', function (): 
     $invoker->invoke($envelope->message, $envelope, new HandlerContext('work', 2, true));
 
     expect($iterations)->toBe(1)
-        ->and(fn() => new HandlerInvoker(new HandlerMap([]), [new stdClass()]))
+        ->and(fn() => (new ReflectionClass(HandlerInvoker::class))->newInstance(new HandlerMap([]), [new stdClass()]))
         ->toThrow(InvalidArgumentException::class);
 });
 
 test('sync transport applies middleware results and context without changing delay rejection', function (): void {
-    $context = null;
     $handlerCalls = 0;
-    $middleware = new class($context) implements HandlerMiddleware {
-        public function __construct(public mixed &$seen) {}
+    $middleware = new class implements HandlerMiddleware {
+        public ?HandlerContext $seen = null;
 
         public function process(
             object $message,
@@ -190,7 +194,12 @@ test('sync transport applies middleware results and context without changing del
         ): mixed {
             $this->seen = $context;
 
-            return 'wrapped-' . $next($message, $envelope, $context);
+            $result = $next($message, $envelope, $context);
+            if (!is_string($result)) {
+                throw new LogicException('Expected a string handler result.');
+            }
+
+            return 'wrapped-' . $result;
         }
     };
     $transport = new SyncTransport(new HandlerInvoker(new HandlerMap([
@@ -210,9 +219,13 @@ test('sync transport applies middleware results and context without changing del
 
     $result = $transport->send(new Envelope(new TestCommand('sync')), 'priority');
 
+    $context = $middleware->seen;
+    if (!$context instanceof HandlerContext) {
+        throw new RuntimeException('Middleware did not receive a handler context.');
+    }
+
     expect($result->last(HandledStamp::class)?->result)->toBe('wrapped-sync-priority')
         ->and($handlerCalls)->toBe(1)
-        ->and($context)->toBeInstanceOf(HandlerContext::class)
         ->and($context->queue)->toBe('priority')
         ->and($context->attempt)->toBe(1)
         ->and($context->asynchronous)->toBeFalse();
@@ -226,7 +239,7 @@ test('sync transport stamps short circuit results and propagates middleware exce
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
 
@@ -240,7 +253,7 @@ test('sync transport stamps short circuit results and propagates middleware exce
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
 

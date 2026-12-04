@@ -19,6 +19,7 @@ use Infocyph\Omnibus\Tests\Fixtures\AbstractStampCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\InterfaceMessageCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\InterfaceStampCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
+use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
 
 function omnibusSerializer(): JsonEnvelopeSerializer
 {
@@ -28,7 +29,7 @@ function omnibusSerializer(): JsonEnvelopeSerializer
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -68,7 +69,7 @@ test('json serializer enforces payload stamp and structural bounds', function ()
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -120,19 +121,19 @@ test('codec registries reject duplicate aliases and types at construction', func
         'duplicate',
         TestCommand::class,
         static fn(TestCommand $message): array => ['value' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
     );
     $second = new CallbackMessageCodec(
         'duplicate',
         stdClass::class,
-        static fn(stdClass $message): array => get_object_vars($message),
+        static fn(stdClass $message): array => ['type' => $message::class],
         static fn(array $data): stdClass => (object) $data,
     );
     $sameType = new CallbackMessageCodec(
         'other',
         TestCommand::class,
         static fn(TestCommand $message): array => ['value' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
     );
     $wrongDecoder = new CallbackMessageCodec(
         'wrong',
@@ -155,13 +156,14 @@ test('codec registries reject duplicate aliases and types at construction', func
 });
 
 test('codec registration is concrete and encoder output is self-decodable', function (): void {
-    $numericMessage = new CallbackMessageCodec(
+    // Exercise the runtime validation boundary with dynamically supplied, invalid encoders.
+    $numericMessage = (new ReflectionClass(CallbackMessageCodec::class))->newInstance(
         'numeric',
         TestCommand::class,
         static fn(TestCommand $message): array => [$message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
     );
-    $invalidStamp = new CallbackStampCodec(
+    $invalidStamp = (new ReflectionClass(CallbackStampCodec::class))->newInstance(
         'invalid',
         MessageIdStamp::class,
         static fn(MessageIdStamp $stamp): array => ['id' => ['nested', $stamp->id]],
@@ -171,13 +173,13 @@ test('codec registration is concrete and encoder output is self-decodable', func
     expect(fn() => new CallbackMessageCodec(
         'interface',
         InterfaceMessageCodecFixture::class,
-        static fn(object $message): array => get_object_vars($message),
+        static fn(object $message): array => ['type' => $message::class],
         static fn(array $data): object => (object) $data,
     ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => new CallbackMessageCodec(
             'abstract',
             AbstractMessageCodecFixture::class,
-            static fn(object $message): array => get_object_vars($message),
+            static fn(object $message): array => ['type' => $message::class],
             static fn(array $data): object => (object) $data,
         ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => new CallbackStampCodec(
@@ -204,7 +206,7 @@ test('message codec recursively accepts only bounded JSON values', function (): 
         'recursive',
         TestCommand::class,
         static fn(TestCommand $message): array => ['payload' => $payload, 'message' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['message'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message')),
     );
     $resource = fopen('php://memory', 'rb');
     $deep = 'leaf';
@@ -234,11 +236,12 @@ test('JSON codec rejects cyclic payloads, malformed UTF-8 and nonfinite values b
     $cycle = [];
     $cycle['again'] = &$cycle;
     $invalidUtf8 = "\xB1";
+    /** @param array<string, mixed> $data */
     $codec = static fn(array $data): CallbackMessageCodec => new CallbackMessageCodec(
         'adversarial',
         TestCommand::class,
         static fn(TestCommand $message): array => $data + ['message' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['message'] ?? 'decoded')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message', 'decoded')),
     );
 
     expect(fn() => $codec(['cycle' => $cycle])->encode(new TestCommand('cycle')))
