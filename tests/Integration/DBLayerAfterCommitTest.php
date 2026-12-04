@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
+use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Integration\DBLayer\AfterCommitDispatcher;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerTransport;
 use Infocyph\Omnibus\Integration\DBLayer\QueueSchema;
@@ -12,16 +16,17 @@ use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Testing\RecordingSender;
-use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
+use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
-use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Transport\Sender;
 use Infocyph\Omnibus\Transport\TransportRegistry;
 use Infocyph\Runwire\RequestContext;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use LogicException;
+use RuntimeException;
 
 function omnibusSqliteConnection(): Connection
 {
@@ -204,6 +209,7 @@ test('DBLayer integration discards nested rollback callbacks and cannot roll bac
 
     $connection->statement('CREATE TABLE committed_state (id INTEGER PRIMARY KEY)');
     $failing = new class implements Sender {
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             if (!$envelope->message instanceof TestCommand || $queue !== 'default') {
@@ -248,6 +254,7 @@ test('after-commit work uses the active commit request and restores it afterward
 
         public function __construct(private readonly RunwireBinding $binding) {}
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
