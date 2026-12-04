@@ -33,7 +33,9 @@ function omnibusRelayCrashProbe(callable $operation): void
             $operation();
         } catch (Throwable $failure) {
             fwrite(STDERR, $failure->getMessage() . PHP_EOL);
-            exit(1);
+            pcntl_signal(SIGTERM, SIG_DFL);
+            pcntl_sigprocmask(SIG_UNBLOCK, [SIGTERM]);
+            omnibusRelayKillChild(SIGTERM);
         }
     }
 
@@ -46,10 +48,10 @@ function omnibusRelayCrashProbe(callable $operation): void
 }
 
 /** @throws RuntimeException */
-function omnibusRelayKillChild(): never
+function omnibusRelayKillChild(int $signal = SIGKILL): never
 {
     $self = IntegrationEnvironment::processId();
-    if (!posix_kill($self, SIGKILL)) {
+    if (!posix_kill($self, $signal)) {
         throw new RuntimeException('Unable to terminate relay crash probe.');
     }
 
