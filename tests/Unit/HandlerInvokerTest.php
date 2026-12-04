@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DomainException;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Handler\HandlerContext;
@@ -11,6 +14,12 @@ use Infocyph\Omnibus\Handler\HandlerMiddleware;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingHandlerMiddleware;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\SyncTransport;
+use InvalidArgumentException;
+use LogicException;
+use ReflectionClass;
+use RuntimeException;
+use stdClass;
+use Throwable;
 
 test('handler invoker preserves synchronous and asynchronous callable arguments', function (): void {
     $envelope = new Envelope(new TestCommand('ready'));
@@ -73,6 +82,7 @@ test('handler middleware nests in declaration order and preserves execution obje
 test('handler middleware may transform or short circuit results', function (): void {
     $handled = 0;
     $transform = new class implements HandlerMiddleware {
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
@@ -88,6 +98,7 @@ test('handler middleware may transform or short circuit results', function (): v
         }
     };
     $shortCircuit = new class implements HandlerMiddleware {
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
@@ -135,6 +146,7 @@ test('handler and middleware exceptions propagate unchanged', function (): void 
     $throwingMiddleware = new class($middlewareException) implements HandlerMiddleware {
         public function __construct(private Throwable $exception) {}
 
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
@@ -188,6 +200,7 @@ test('sync transport applies middleware results and context without changing del
     $middleware = new class implements HandlerMiddleware {
         public ?HandlerContext $seen = null;
 
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
@@ -235,6 +248,7 @@ test('sync transport applies middleware results and context without changing del
 
 test('sync transport stamps short circuit results and propagates middleware exceptions', function (): void {
     $shortCircuit = new class implements HandlerMiddleware {
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
@@ -250,6 +264,7 @@ test('sync transport stamps short circuit results and propagates middleware exce
         }
     };
     $throwing = new class implements HandlerMiddleware {
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,

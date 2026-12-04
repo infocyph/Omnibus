@@ -128,3 +128,5 @@ All applicable blocking rules have verified evidence against the final candidate
 - B04.16: qualify ConsumerTest under Infocyph\\Omnibus\\Tests\\Feature, import native classes and declare ten anonymous receiver/scope/middleware overrides. Target 45 historical internal/override findings; preserve poison-message, retry, middleware and scope assertions. Cumulative hosted verification pending.
 
 - B04.17: qualify ConsumerSettlementTest and SchedulingTest under their test namespaces; import native classes and declare 25 anonymous Receiver/FailureStore overrides. Target 46 historical internal/override findings. Preserve ack failure, retry/failure storage, poison-message and scheduling assertions. No runtime or gate changes. Cumulative hosted verification pending.
+
+- B04.18: qualify HandlerInvokerTest and NativeRedisPolicyTest; import native classes and declare six HandlerMiddleware overrides. Target 51 historical internal/override findings; preserve middleware failure and native Redis/Valkey policy assertions. Cumulative hosted verification pending.
