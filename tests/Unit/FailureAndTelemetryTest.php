@@ -2,20 +2,24 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
+use DomainException;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
-use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\AttemptStamp;
 use Infocyph\Omnibus\Envelope\BatchStamp;
 use Infocyph\Omnibus\Envelope\DelayStamp;
 use Infocyph\Omnibus\Envelope\EnqueuedAtStamp;
+use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Envelope\RouteStamp;
 use Infocyph\Omnibus\Envelope\UniqueStamp;
-use Infocyph\Omnibus\Failure\FailureRemovalAfterRetryFailed;
 use Infocyph\Omnibus\Failure\FailedMessage;
-use Infocyph\Omnibus\Failure\FailureNotFound;
 use Infocyph\Omnibus\Failure\FailureManager;
+use Infocyph\Omnibus\Failure\FailureNotFound;
+use Infocyph\Omnibus\Failure\FailureRemovalAfterRetryFailed;
 use Infocyph\Omnibus\Failure\FailureRetryClaim;
 use Infocyph\Omnibus\Failure\FailureRetryClaimUnavailable;
 use Infocyph\Omnibus\Failure\FailureStore;
@@ -24,12 +28,17 @@ use Infocyph\Omnibus\Failure\UndecodableFailure;
 use Infocyph\Omnibus\Failure\WorkflowFailureRequiresRecovery;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Telemetry\ObservedExecutionScope;
+use Infocyph\Omnibus\Telemetry\ObservedFailureStore;
 use Infocyph\Omnibus\Telemetry\ObservedTransport;
 use Infocyph\Omnibus\Telemetry\TelemetrySink;
 use Infocyph\Omnibus\Testing\RecordingSender;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use Infocyph\Omnibus\Transport\Sender;
+use InvalidArgumentException;
+use JsonException;
+use RuntimeException;
 
 test('failure manager retries decoded messages only after a successful send', function (): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -90,7 +99,8 @@ test('failure retry claims exclude overlap, recover after expiry, and retain amb
     expect($store->releaseRetry($stale))->toBeFalse()
         ->and($store->releaseRetry($current))->toBeTrue();
 
-    $failingSender = new class implements \Infocyph\Omnibus\Transport\Sender {
+    $failingSender = new class implements Sender {
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             throw new RuntimeException(sprintf(
@@ -210,18 +220,22 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
     $store = new class($failure) implements FailureStore {
         public function __construct(private readonly FailedMessage $failure) {}
 
+        #[\Override]
         public function add(FailedMessage $failure): void {}
 
+        #[\Override]
         public function all(int $limit = 100): array
         {
             return $limit > 0 ? [$this->failure] : [];
         }
 
+        #[\Override]
         public function clear(): int
         {
             return 0;
         }
 
+        #[\Override]
         public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
         {
             return new FailureRetryClaim(
@@ -231,21 +245,25 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
             );
         }
 
+        #[\Override]
         public function find(string $id): ?FailedMessage
         {
             return $id === $this->failure->id ? $this->failure : null;
         }
 
+        #[\Override]
         public function prune(DateTimeImmutable $before): int
         {
             return $before > $this->failure->failedAt ? 1 : 0;
         }
 
+        #[\Override]
         public function markRetrySent(FailureRetryClaim $claim): bool
         {
             return $claim->failure->id === $this->failure->id;
         }
 
+        #[\Override]
         public function remove(string $id): bool
         {
             unset($id);
@@ -253,11 +271,13 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
             return false;
         }
 
+        #[\Override]
         public function removeRetried(FailureRetryClaim $claim): bool
         {
             return $claim->token === '';
         }
 
+        #[\Override]
         public function releaseRetry(FailureRetryClaim $claim): bool
         {
             return $claim->token !== '';
@@ -309,6 +329,7 @@ test('telemetry decorators expose queue and execution measurements only when sel
             $this->metrics = &$metrics;
         }
 
+        #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
             $this->metrics[] = sprintf('%s:%s:%d', $metric, (string) $value, count($attributes));
@@ -341,6 +362,7 @@ test('telemetry decorators expose queue and execution measurements only when sel
 
 test('telemetry exporter failures never change queue failure or handler outcomes', function (): void {
     $telemetry = new class implements TelemetrySink {
+        #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
             throw new RuntimeException(sprintf(
@@ -358,7 +380,7 @@ test('telemetry exporter failures never change queue failure or handler outcomes
     $transport->acknowledge($reservation);
 
     $store = new InMemoryFailureStore();
-    $observedFailures = new Infocyph\Omnibus\Telemetry\ObservedFailureStore($store, $telemetry);
+    $observedFailures = new ObservedFailureStore($store, $telemetry);
     $observedFailures->add(FailedMessage::decoded(
         'failed',
         'work',
