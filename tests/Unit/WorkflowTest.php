@@ -430,8 +430,10 @@ test('cancellation during business execution is terminal-aware and never reports
     });
 
     $stamp = $envelope->last(BatchStamp::class);
+    if (!$stamp instanceof BatchStamp) {
+        throw new RuntimeException('Expected batch identity on the envelope.');
+    }
     expect($executions)->toBe(1)
-        ->and($stamp)->toBeInstanceOf(BatchStamp::class)
         ->and($store->markHandled($id, $stamp->itemId, $stamp->index))->toBe(WorkflowItemStatus::Cancelled)
         ->and($store->find($id)?->status)->toBe(WorkflowStatus::Cancelled);
 });
@@ -478,7 +480,7 @@ test('partial dispatch failures expose the durable workflow and release every un
             new TestCommand('failed'),
             new TestCommand('unattempted'),
         ], 'work');
-        test()->fail('Expected the initial dispatch to fail.');
+        \PHPUnit\Framework\Assert::fail('Expected the initial dispatch to fail.');
     } catch (WorkflowDispatchFailed $failure) {
         expect($failure->getPrevious()?->getMessage())->toBe('send failed')
             ->and($store->find($failure->workflowId))->not->toBeNull();
@@ -507,7 +509,7 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
 
     try {
         (new WorkflowCoordinator($store, $sender, dispatchLeaseSeconds: 1))->chain([new TestCommand('first')], 'work');
-        test()->fail('Expected chain dispatch failure.');
+        \PHPUnit\Framework\Assert::fail('Expected chain dispatch failure.');
     } catch (WorkflowDispatchFailed $failure) {
         expect($store->find($failure->workflowId))->not->toBeNull()
             ->and($store->claimPending($failure->workflowId))->toBe([]);
@@ -577,7 +579,7 @@ test('a next-chain dispatch failure is reported after the current item remains d
 
     try {
         $transport->acknowledge($reservation);
-        test()->fail('Expected chain advancement to fail.');
+        \PHPUnit\Framework\Assert::fail('Expected chain advancement to fail.');
     } catch (WorkflowPostSettlementFailure $failure) {
         expect($failure->workflowId)->toBe($id)
             ->and($failure->operation)->toBe('dispatch-next')

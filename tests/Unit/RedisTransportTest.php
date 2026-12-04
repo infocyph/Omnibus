@@ -14,6 +14,7 @@ use Infocyph\Omnibus\Serialization\MessageCodecRegistry;
 use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
+use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
 use Infocyph\Omnibus\Transport\InvalidReservation;
 use Infocyph\Omnibus\Transport\ReservationReceipt;
 
@@ -25,7 +26,7 @@ function omnibusRedisSerializer(): JsonEnvelopeSerializer
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),

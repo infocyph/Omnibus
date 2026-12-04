@@ -248,7 +248,8 @@ test('consumer records exhausted middleware failures and acknowledges successful
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            unset($next);
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Consumer middleware arguments are inconsistent.');
             }
 
@@ -275,7 +276,8 @@ test('consumer records exhausted middleware failures and acknowledges successful
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            unset($next);
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Consumer middleware arguments are inconsistent.');
             }
 

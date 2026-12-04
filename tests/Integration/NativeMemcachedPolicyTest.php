@@ -55,8 +55,8 @@ test('native Memcached service preserves the unique-message lease lifecycle', fu
     $reservation = [...$transport->receive('work')][0];
     $transport->acknowledge($reservation);
 
-    expect($sender->send(new Envelope(new TestCommand('after-settlement')), 'work'))
-        ->toBeInstanceOf(Envelope::class);
+    expect($sender->send(new Envelope(new TestCommand('after-settlement')), 'work')->message)
+        ->toEqual(new TestCommand('after-settlement'));
 
     $finalReservation = [...$transport->receive('work')][0];
     $transport->acknowledge($finalReservation);

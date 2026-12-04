@@ -325,10 +325,17 @@ if (is_string($replicaDatabase) && $replicaDatabase !== '' && $omnibusReplicaDri
                 'failure',
             ));
 
-            [$state, $failure] = $connection->transaction(
+            $result = $connection->transaction(
                 static fn(): array => [$store->find($id), $failures->find('writer-failure')],
             );
-            expect($state?->status)->toBe(WorkflowStatus::Completed)
+            if (!is_array($result) || !array_is_list($result) || count($result) !== 2) {
+                throw new RuntimeException('Invalid writer-affinity transaction result.');
+            }
+            [$state, $failure] = $result;
+            if (!$state instanceof \Infocyph\Omnibus\Workflow\WorkflowState) {
+                throw new RuntimeException('Expected durable workflow state from writer.');
+            }
+            expect($state->status)->toBe(WorkflowStatus::Completed)
                 ->and($failure)->not->toBeNull();
         } finally {
             foreach (array_reverse($tables) as $table) {

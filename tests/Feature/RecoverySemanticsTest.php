@@ -191,7 +191,10 @@ test('ambiguous workflow dispatch retains the attempted claim but releases unatt
         $workflowId = $failure->workflowId;
     }
 
-    expect($workflowId)->toBeString()
+    if (!is_string($workflowId)) {
+        throw new RuntimeException('Expected workflow dispatch failure with a durable identity.');
+    }
+    expect($workflowId)->not->toBeEmpty()
         ->and($coordinator->dispatchPending($workflowId, 10))->toBe(1)
         ->and($sender->attempts)->toBe(2);
 
@@ -236,7 +239,10 @@ test('workflow confirmation failures release only unattempted dispatch claims im
         $workflowId = $failure->workflowId;
     }
 
-    expect($workflowId)->toBeString()
+    if (!is_string($workflowId)) {
+        throw new RuntimeException('Expected workflow dispatch failure with a durable identity.');
+    }
+    expect($workflowId)->not->toBeEmpty()
         ->and($sender->attempts)->toBe(1)
         ->and($coordinator->dispatchPending($workflowId, 10))->toBe(1)
         ->and($sender->attempts)->toBe(2);
@@ -322,17 +328,16 @@ test('after-response work does not retain the originating Runwire request', func
             $this->callbacks[] = $callback;
         }
     };
-    $observedRequest = 'unset';
-    $sender = new class($binding, $observedRequest) implements Sender {
-        public function __construct(
-            private readonly RunwireBinding $binding,
-            private string &$observedRequest,
-        ) {}
+    $sender = new class($binding) implements Sender {
+        public string $observedRequest = 'unset';
+
+        public function __construct(private readonly RunwireBinding $binding) {}
 
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
-            $this->observedRequest = $this->binding->request()?->requestId ?? 'none';
+            $request = $this->binding->request();
+            $this->observedRequest = $request === null ? 'none' : $request->requestId;
 
             return $envelope;
         }
@@ -360,7 +365,7 @@ test('after-response work does not retain the originating Runwire request', func
 
     $callbacks[0]();
 
-    expect($observedRequest)->toBe('none')
+    expect($sender->observedRequest)->toBe('none')
         ->and($binding->request())->toBeNull();
 });
 

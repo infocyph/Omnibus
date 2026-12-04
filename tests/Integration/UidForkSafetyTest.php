@@ -24,15 +24,18 @@ test('UID 6 resets monotonic state after fork without changing canonical IDs', f
         if (!is_int($self) || !posix_kill($self, SIGKILL)) {
             throw new RuntimeException('Unable to terminate UID safety child.');
         }
-        while (true) {
-            usleep(10_000);
-        }
+        usleep(10_000);
+        throw new RuntimeException('Signalled UID child did not terminate.');
     }
 
     try {
         $parentId = ULID::generateMonotonic($fixed);
         $status = 0;
-        expect(pcntl_waitpid($pid, $status))->toBe($pid)
+        $reaped = pcntl_waitpid($pid, $status);
+        if (!is_int($status)) {
+            throw new RuntimeException('Child wait returned an invalid status.');
+        }
+        expect($reaped)->toBe($pid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);
 

@@ -64,7 +64,7 @@ it('rejects an invalid deferred failure store on terminal failure', function ():
     $clock = new SystemClock();
     $transport = new InMemoryTransport($clock);
     $transport->send(Envelope::wrap(new stdClass()), 'default');
-    $consumer = new Consumer(
+    $consumer = (new ReflectionClass(Consumer::class))->newInstance(
         $transport,
         new HandlerInvoker(new HandlerMap([stdClass::class => static fn() => throw new RuntimeException('handler failed')])),
         new ExponentialRetryStrategy(maximumAttempts: 1),
@@ -76,7 +76,10 @@ it('rejects an invalid deferred failure store on terminal failure', function ():
 });
 
 it('keeps the failure-store dependency discoverable by existing constructor autowiring', function (): void {
-    $type = new ReflectionClass(Consumer::class)->getConstructor()->getParameters()[3]->getType();
-    expect($type)->toBeInstanceOf(ReflectionNamedType::class);
+    $constructor = new ReflectionClass(Consumer::class)->getConstructor();
+    $type = $constructor?->getParameters()[3]->getType();
+    if (!$type instanceof ReflectionNamedType) {
+        throw new RuntimeException('Failure store constructor parameter must have a named type.');
+    }
     expect($type->getName())->toBe(FailureStore::class);
 });

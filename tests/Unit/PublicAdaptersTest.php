@@ -45,7 +45,14 @@ use Infocyph\CacheLayer\Cache\Lock\FileLockProvider;
 test('callback serializer enforces payload bounds in both directions', function (): void {
     $serializer = new CallbackEnvelopeSerializer(
         static fn(string $payload): Envelope => new Envelope(new TestCommand($payload)),
-        static fn(Envelope $envelope): string => $envelope->message->value,
+        static function (Envelope $envelope): string {
+            $message = $envelope->message;
+            if (!$message instanceof TestCommand) {
+                throw new RuntimeException('Unexpected callback serializer message.');
+            }
+
+            return $message->value;
+        },
         maximumBytes: 8,
     );
 
@@ -139,7 +146,7 @@ test('SQS and detached CacheLayer adapters retain their generic contracts', func
     $locks->release($lease);
 
     expect($locks->acquire('policy:key', 0, 10))->not->toBeNull();
-    expect(fn() => new DetachedLeaseAdapter(new FileLockProvider()))
+    expect(fn() => (new ReflectionClass(DetachedLeaseAdapter::class))->newInstance(new FileLockProvider()))
         ->toThrow(TypeError::class);
 });
 

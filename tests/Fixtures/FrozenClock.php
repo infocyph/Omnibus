@@ -19,10 +19,6 @@ final class FrozenClock implements ClockInterface
 
     public function advance(string $interval): void
     {
-        $next = $this->time->modify($interval);
-        if (!$next instanceof \DateTimeImmutable) {
-            throw new \InvalidArgumentException('Invalid clock interval.');
-        }
-        $this->time = $next;
+        $this->time = $this->time->modify($interval);
     }
 }

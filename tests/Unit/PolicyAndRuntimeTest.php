@@ -60,8 +60,8 @@ test('unique lease survives retries and ends on settlement', function (): void {
     $clock->advance('+5 seconds');
     $redelivery = [...$transport->receive('work')][0];
     $transport->acknowledge($redelivery);
-    expect($sender->send(new Envelope(new TestCommand('three')), 'work'))
-        ->toBeInstanceOf(Envelope::class);
+    expect($sender->send(new Envelope(new TestCommand('three')), 'work')->message)
+        ->toEqual(new TestCommand('three'));
 });
 
 test('policy counter keys remain inside CacheLayer bounds after suffixes', function (): void {
@@ -316,12 +316,15 @@ test('retry delay math remains finite and bounded for every supported extreme', 
 });
 
 test('post-handler timeout and lease loss are explicitly non-retryable', function (): void {
-    expect(new ExecutionTimedOutAfterExecution(new DateTimeImmutable('2026-01-01T00:00:00+00:00')))
-        ->toBeInstanceOf(NonRetryableFailure::class)
-        ->and(new OverlapLeaseLostAfterExecution('lost'))->toBeInstanceOf(NonRetryableFailure::class)
-        ->and(new ExecutionTimedOut(new DateTimeImmutable('2026-01-01T00:00:00+00:00')))
-        ->not->toBeInstanceOf(NonRetryableFailure::class)
-        ->and(new LeaseLost('before'))->not->toBeInstanceOf(NonRetryableFailure::class);
+    $cases = [
+        [ExecutionTimedOutAfterExecution::class, true],
+        [OverlapLeaseLostAfterExecution::class, true],
+        [ExecutionTimedOut::class, false],
+        [LeaseLost::class, false],
+    ];
+    foreach ($cases as [$type, $expected]) {
+        expect(in_array(NonRetryableFailure::class, class_implements($type), true))->toBe($expected);
+    }
 });
 
 test('deadline scope exposes cooperative cancellation without process signals', function (): void {

@@ -167,7 +167,7 @@ test('codec registration is concrete and encoder output is self-decodable', func
         'invalid',
         MessageIdStamp::class,
         static fn(MessageIdStamp $stamp): array => ['id' => ['nested', $stamp->id]],
-        static fn(array $data): MessageIdStamp => new MessageIdStamp((string) ($data['id'] ?? '')),
+        static fn(array $data): MessageIdStamp => new MessageIdStamp(TestSerializer::stringField($data, 'id')),
     );
 
     expect(fn() => new CallbackMessageCodec(
@@ -186,13 +186,13 @@ test('codec registration is concrete and encoder output is self-decodable', func
             'interface',
             InterfaceStampCodecFixture::class,
             static fn(Stamp $stamp): array => ['type' => $stamp::class],
-            static fn(array $data): Stamp => new MessageIdStamp((string) ($data['id'] ?? 'id')),
+            static fn(array $data): Stamp => new MessageIdStamp(TestSerializer::stringField($data, 'id', 'id')),
         ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => new CallbackStampCodec(
             'abstract',
             AbstractStampCodecFixture::class,
             static fn(Stamp $stamp): array => ['type' => $stamp::class],
-            static fn(array $data): Stamp => new MessageIdStamp((string) ($data['id'] ?? 'id')),
+            static fn(array $data): Stamp => new MessageIdStamp(TestSerializer::stringField($data, 'id', 'id')),
         ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => $numericMessage->encode(new TestCommand('numeric')))
         ->toThrow(UnexpectedValueException::class)
@@ -240,7 +240,17 @@ test('JSON codec rejects cyclic payloads, malformed UTF-8 and nonfinite values b
     $codec = static fn(array $data): CallbackMessageCodec => new CallbackMessageCodec(
         'adversarial',
         TestCommand::class,
-        static fn(TestCommand $message): array => $data + ['message' => $message->value],
+        static function (TestCommand $message) use ($data): array {
+            $payload = [];
+            foreach ($data as $key => $value) {
+                if (!is_string($key)) {
+                    throw new UnexpectedValueException('Expected string fixture key.');
+                }
+                $payload[$key] = $value;
+            }
+
+            return $payload + ['message' => $message->value];
+        },
         static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message', 'decoded')),
     );
 

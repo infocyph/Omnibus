@@ -248,7 +248,9 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
 
         public function remove(string $id): bool
         {
-            return $id === $this->failure->id && false;
+            unset($id);
+
+            return false;
         }
 
         public function removeRetried(FailureRetryClaim $claim): bool

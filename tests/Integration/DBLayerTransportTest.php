@@ -130,6 +130,9 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
     } finally {
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
+        if (!is_int($status)) {
+            throw new RuntimeException('Child wait returned an invalid status.');
+        }
         if (is_file($ready)) {
             unlink($ready);
         }

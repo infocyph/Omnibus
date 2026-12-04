@@ -94,13 +94,7 @@ final class IntegrationEnvironment
         if ($services !== [] && $required === []) {
             return [];
         }
-        if (!extension_loaded('redis') || !class_exists(\Redis::class)) {
-            if ($required !== []) {
-                throw new \RuntimeException(
-                    'Required Redis-compatible integration is unavailable: redis extension is missing.',
-                );
-            }
-
+        if (!self::redisExtensionAvailable($required !== [])) {
             return [];
         }
 
@@ -126,6 +120,20 @@ final class IntegrationEnvironment
         }
 
         return $configured;
+    }
+
+    private static function redisExtensionAvailable(bool $required): bool
+    {
+        if (extension_loaded('redis') && class_exists(\Redis::class)) {
+            return true;
+        }
+        if ($required) {
+            throw new \RuntimeException(
+                'Required Redis-compatible integration is unavailable: redis extension is missing.',
+            );
+        }
+
+        return false;
     }
 
     /** @return list<string> */

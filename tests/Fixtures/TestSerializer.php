@@ -13,7 +13,7 @@ use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 final class TestSerializer
 {
     /**
-     * @param array<string, mixed> $data
+     * @param array<array-key, mixed> $data
      * @throws \UnexpectedValueException
      */
     public static function stringField(array $data, string $key, string $default = ''): string

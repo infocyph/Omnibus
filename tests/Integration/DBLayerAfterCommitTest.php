@@ -117,7 +117,14 @@ test('DBLayer integration preserves callback order across nested commits', funct
     });
 
     $values = array_map(
-        static fn(array $entry): string => $entry['envelope']->message->value,
+        static function (array $entry): string {
+            $message = $entry['envelope']->message;
+            if (!$message instanceof TestCommand) {
+                throw new RuntimeException('Unexpected after-commit message.');
+            }
+
+            return $message->value;
+        },
         $sender->sent(),
     );
     expect($values)->toBe(['outer-before', 'nested-first', 'nested-second', 'outer-after']);
@@ -236,17 +243,16 @@ test('after-commit work uses the active commit request and restores it afterward
     $request = RequestContext::create($runtime, requestId: 'commit-request');
     $binding = new RunwireBinding();
     $connection = omnibusSqliteConnection();
-    $observedRequest = 'unset';
-    $sender = new class($binding, $observedRequest) implements Sender {
-        public function __construct(
-            private readonly RunwireBinding $binding,
-            private string &$observedRequest,
-        ) {}
+    $sender = new class($binding) implements Sender {
+        public string $observedRequest = 'unset';
+
+        public function __construct(private readonly RunwireBinding $binding) {}
 
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
-            $this->observedRequest = $this->binding->request()?->requestId ?? 'none';
+            $request = $this->binding->request();
+            $this->observedRequest = $request === null ? 'none' : $request->requestId;
 
             return $envelope;
         }
@@ -270,6 +276,6 @@ test('after-commit work uses the active commit request and restores it afterward
         $request,
     );
 
-    expect($observedRequest)->toBe('commit-request')
+    expect($sender->observedRequest)->toBe('commit-request')
         ->and($binding->request())->toBeNull();
 });

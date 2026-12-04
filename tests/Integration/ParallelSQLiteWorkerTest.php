@@ -15,6 +15,7 @@ use Infocyph\Omnibus\Serialization\JsonEnvelopeSerializer;
 use Infocyph\Omnibus\Serialization\MessageCodecRegistry;
 use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
+use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
 
 function omnibusParallelSQLiteSerializer(): JsonEnvelopeSerializer
 {
@@ -24,7 +25,7 @@ function omnibusParallelSQLiteSerializer(): JsonEnvelopeSerializer
                 'parallel.sqlite.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -155,13 +156,15 @@ test('parallel SQLite consumers reserve every message exactly once', function ()
 
         foreach ($children as $index => $pid) {
             $status = 0;
-            pcntl_waitpid($pid, $status);
+            if (pcntl_waitpid($pid, $status) !== $pid || !is_int($status)) {
+                throw new RuntimeException('Unable to reap parallel SQLite child.');
+            }
             $exitCode = pcntl_wifexited($status) ? pcntl_wexitstatus($status) : null;
             $cleanSignal = pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGTERM;
             if ($exitCode !== 0 && !$cleanSignal) {
                 $detail = 'no child report was written';
-                $report = $reports[$index] ?? null;
-                if (is_string($report) && is_file($report)) {
+                $report = $reports[$index];
+                if (is_file($report)) {
                     $decoded = json_decode((string) file_get_contents($report), true);
                     if (is_array($decoded) && is_string($decoded['error'] ?? null)) {
                         $detail = $decoded['error'];
@@ -191,7 +194,11 @@ test('parallel SQLite consumers reserve every message exactly once', function ()
                 }
                 $handled[] = $value;
             }
-            $contentionFailures += (int) ($decoded['contention_failures'] ?? 0);
+            $workerFailures = $decoded['contention_failures'] ?? null;
+            if (!is_int($workerFailures) || $workerFailures < 0) {
+                throw new RuntimeException('Invalid contention failure count.');
+            }
+            $contentionFailures += $workerFailures;
         }
 
         sort($expected);

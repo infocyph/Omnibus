@@ -433,6 +433,9 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid') && functio
 
             $status = 0;
             $reaped = pcntl_waitpid($pid, $status);
+            if (!is_int($status)) {
+                throw new RuntimeException('Child wait returned an invalid status.');
+            }
             expect($reaped)->toBe($pid)
                 ->and(pcntl_wifsignaled($status))->toBeTrue()
                 ->and(pcntl_wtermsig($status))->toBe(SIGUSR1);
@@ -596,7 +599,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     $runtime = omnibusRunwireRuntime();
     $one = RequestContext::create($runtime);
     $two = RequestContext::create($runtime);
-    /** @var WeakMap<Fiber, RunwireExecutionContext> $contexts */
+    /** @var WeakMap<Fiber<mixed, mixed, mixed, mixed>, RunwireExecutionContext> $contexts */
     $contexts = new WeakMap();
     $binding = new RunwireBinding();
     $binding->setRunwireContextProvider(static function () use ($contexts): ?\Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext {

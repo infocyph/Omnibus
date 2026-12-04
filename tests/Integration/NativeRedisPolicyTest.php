@@ -131,10 +131,10 @@ test('native Redis-compatible receive preflight leaves corrupt state unchanged',
             $transport->send(new Envelope(new TestCommand('corrupt')), $queue);
             $transport->send(new Envelope(new TestCommand('neighbor')), $queue);
             $ids = $redis->zRange($keys['ready'], 0, -1);
-            if (!is_array($ids) || count($ids) !== 2) {
+            if (!is_array($ids) || count($ids) !== 2 || !is_string($ids[0] ?? null)) {
                 throw new RuntimeException('Expected two Redis queue records.');
             }
-            $redis->hSet($keys['attempts'], (string) $ids[0], $invalidAttempt);
+            $redis->hSet($keys['attempts'], $ids[0], $invalidAttempt);
             $before = $snapshot();
 
             expect(fn() => [...$transport->receive($queue, 2)])
@@ -145,10 +145,10 @@ test('native Redis-compatible receive preflight leaves corrupt state unchanged',
         $clear();
         $transport->send(new Envelope(new TestCommand('boundary')), $queue);
         $ids = $redis->zRange($keys['ready'], 0, -1);
-        if (!is_array($ids) || !isset($ids[0])) {
+        if (!is_array($ids) || !is_string($ids[0] ?? null)) {
             throw new RuntimeException('Expected Redis boundary queue record.');
         }
-        $redis->hSet($keys['attempts'], (string) $ids[0], '9223372036854775806');
+        $redis->hSet($keys['attempts'], $ids[0], '9223372036854775806');
         $boundary = [...$transport->receive($queue)][0];
         expect($boundary->attempt)->toBe(PHP_INT_MAX);
         $transport->acknowledge($boundary);
