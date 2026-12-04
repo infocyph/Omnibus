@@ -15,6 +15,7 @@ final readonly class CallbackRedisClient implements RedisClient
         $this->executor = \Closure::fromCallable($executor);
     }
 
+    #[\Override]
     public function execute(string $command, string ...$arguments): mixed
     {
         return ($this->executor)($command, ...$arguments);

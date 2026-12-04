@@ -39,6 +39,7 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         $this->key = $key(...);
     }
 
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $key = PolicyKey::storage('circuit', ($this->key)($envelope));

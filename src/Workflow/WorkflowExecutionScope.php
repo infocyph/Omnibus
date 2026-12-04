@@ -14,6 +14,7 @@ final readonly class WorkflowExecutionScope implements ExecutionScope
         private WorkflowStore $workflows,
     ) {}
 
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $identity = WorkflowItem::identity($envelope);

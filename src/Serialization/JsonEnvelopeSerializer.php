@@ -29,6 +29,7 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         $this->maximumStamps = self::positive($maximumStamps, 'Maximum stamps');
     }
 
+    #[\Override]
     public function decode(string $payload): Envelope
     {
         if ($payload === '' || strlen($payload) > $this->maximumBytes) {
@@ -68,6 +69,7 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         );
     }
 
+    #[\Override]
     public function encode(Envelope $envelope): string
     {
         $messageCodec = $this->messages->forMessage($envelope->message);

@@ -20,6 +20,7 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
 
     private ?Supervisor $supervisor = null;
 
+    #[\Override]
     public function requestStop(): void
     {
         $this->stopRequested = true;
@@ -27,6 +28,7 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
     }
 
     /** @param \Closure(int):Worker $workerFactory */
+    #[\Override]
     public function run(
         \Closure $workerFactory,
         int $concurrency,

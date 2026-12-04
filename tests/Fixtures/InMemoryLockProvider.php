@@ -28,6 +28,7 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
 
     public function __construct(private readonly ?ClockInterface $clock = null) {}
 
+    #[\Override]
     public function acquire(string $key, float $waitSeconds, float $leaseSeconds = 30.0): ?LockHandle
     {
         $this->acquisitions++;
@@ -47,6 +48,7 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         return new LockHandle($key, $token, leaseSeconds: $leaseSeconds);
     }
 
+    #[\Override]
     public function refresh(?LockHandle $handle, float $leaseSeconds): bool
     {
         $this->lastRefreshedLease = $leaseSeconds;
@@ -66,6 +68,7 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         return $refreshed;
     }
 
+    #[\Override]
     public function release(?LockHandle $handle): void
     {
         if ($this->releaseFails) {

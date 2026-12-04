@@ -27,6 +27,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
     private bool $stopRequested = false;
 
+    #[\Override]
     public function requestStop(): void
     {
         $this->stopRequested = true;
@@ -34,6 +35,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     }
 
     /** @param \Closure(int):Worker $workerFactory */
+    #[\Override]
     public function run(
         \Closure $workerFactory,
         int $concurrency,

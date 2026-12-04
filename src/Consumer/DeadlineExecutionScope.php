@@ -22,6 +22,7 @@ final readonly class DeadlineExecutionScope implements ExecutionScope
         }
     }
 
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $seconds = $this->timeoutSeconds;

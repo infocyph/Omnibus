@@ -32,6 +32,7 @@ final readonly class OverlapProtectionScope implements ExecutionScope
         $this->key = $key(...);
     }
 
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $logicalKey = ($this->key)($envelope);

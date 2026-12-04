@@ -15,6 +15,7 @@ final readonly class CallbackBroadcaster implements Broadcaster
         $this->publisher = \Closure::fromCallable($publisher);
     }
 
+    #[\Override]
     public function broadcast(Broadcast $broadcast): void
     {
         ($this->publisher)($broadcast);

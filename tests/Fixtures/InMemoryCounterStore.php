@@ -18,11 +18,13 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
 
     public function __construct(private readonly ?ClockInterface $clock = null) {}
 
+    #[\Override]
     public function decrement(string $key, int $by = 1, ?int $ttlSeconds = null): AtomicCounterValue
     {
         return $this->change($key, -$by, $ttlSeconds);
     }
 
+    #[\Override]
     public function delete(string $key): bool
     {
         self::assertKey($key);
@@ -33,6 +35,7 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
         return $exists;
     }
 
+    #[\Override]
     public function get(string $key): ?int
     {
         self::assertKey($key);
@@ -41,6 +44,7 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
         return $this->values[$key] ?? null;
     }
 
+    #[\Override]
     public function increment(string $key, int $by = 1, ?int $ttlSeconds = null): AtomicCounterValue
     {
         return $this->change($key, $by, $ttlSeconds);

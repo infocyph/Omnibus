@@ -16,6 +16,7 @@ final readonly class EventDispatcher implements EventDispatcherInterface
         private ?MessageBus $bus = null,
     ) {}
 
+    #[\Override]
     public function dispatch(object $event): object
     {
         foreach ($this->listeners->getListenersForEvent($event) as $listener) {

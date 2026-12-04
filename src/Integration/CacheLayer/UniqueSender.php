@@ -32,6 +32,7 @@ final readonly class UniqueSender implements Sender
         $this->key = $key(...);
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         $key = ($this->key)($envelope);

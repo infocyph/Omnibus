@@ -29,6 +29,7 @@ final readonly class FixedWindowRateLimitScope implements ExecutionScope
         $this->key = \Closure::fromCallable($key);
     }
 
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $logicalKey = ($this->key)($envelope);

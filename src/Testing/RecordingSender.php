@@ -35,6 +35,7 @@ final class RecordingSender implements Sender
         return $count;
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);

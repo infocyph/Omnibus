@@ -24,12 +24,14 @@ final class RecordingWorkerLifecycle implements WorkerLifecycle
         $this->onStopRequested = $onStopRequested === null ? null : $onStopRequested(...);
     }
 
+    #[\Override]
     public function heartbeat(): void
     {
         $this->heartbeats++;
         ($this->onHeartbeat ?? static function (): void {})($this->heartbeats, $this);
     }
 
+    #[\Override]
     public function stopRequested(): bool
     {
         $this->stopChecks++;

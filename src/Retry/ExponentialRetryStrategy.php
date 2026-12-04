@@ -29,6 +29,7 @@ final readonly class ExponentialRetryStrategy implements RetryStrategy
         }
     }
 
+    #[\Override]
     public function delaySeconds(int $attempt): float
     {
         if ($attempt < 1) {
@@ -59,6 +60,7 @@ final readonly class ExponentialRetryStrategy implements RetryStrategy
         return max(0.0, min($this->maximumDelaySeconds, $jittered));
     }
 
+    #[\Override]
     public function shouldRetry(\Throwable $failure, int $attempt): bool
     {
         return !$failure instanceof NonRetryableFailure

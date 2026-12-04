@@ -20,6 +20,7 @@ final class ListenerMap implements ListenerProviderInterface
     }
 
     /** @return iterable<callable|ShouldQueue> */
+    #[\Override]
     public function getListenersForEvent(object $event): iterable
     {
         $class = $event::class;

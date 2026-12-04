@@ -14,6 +14,7 @@ final readonly class ObservedExecutionScope implements ExecutionScope
         private TelemetrySink $telemetry,
     ) {}
 
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $started = hrtime(true);

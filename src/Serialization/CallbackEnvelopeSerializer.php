@@ -30,6 +30,7 @@ final readonly class CallbackEnvelopeSerializer implements EnvelopeSerializer
         $this->encoder = \Closure::fromCallable($encoder);
     }
 
+    #[\Override]
     public function decode(string $payload): Envelope
     {
         $this->assertSize($payload);
@@ -37,6 +38,7 @@ final readonly class CallbackEnvelopeSerializer implements EnvelopeSerializer
         return ($this->decoder)($payload);
     }
 
+    #[\Override]
     public function encode(Envelope $envelope): string
     {
         $payload = ($this->encoder)($envelope);
