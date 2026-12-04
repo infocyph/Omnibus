@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
+use DomainException;
 use Infocyph\Omnibus\Consumer\CancellationStamp;
 use Infocyph\Omnibus\Consumer\DeadlineExecutionScope;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
@@ -13,6 +17,7 @@ use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\UniqueStamp;
 use Infocyph\Omnibus\Integration\CacheLayer\CircuitBreakerScope;
 use Infocyph\Omnibus\Integration\CacheLayer\CircuitOpen;
+use Infocyph\Omnibus\Integration\CacheLayer\DuplicateMessage;
 use Infocyph\Omnibus\Integration\CacheLayer\CoordinationCleanupFailedAfterExecution;
 use Infocyph\Omnibus\Integration\CacheLayer\FixedWindowRateLimitScope;
 use Infocyph\Omnibus\Integration\CacheLayer\LeaseLost;
@@ -26,6 +31,7 @@ use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Retry\ExponentialRetryStrategy;
 use Infocyph\Omnibus\Retry\NonRetryableFailure;
 use Infocyph\Omnibus\Routing\RouteMap;
+use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Testing\RecordingSender;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\InMemoryCounterStore;
@@ -33,6 +39,9 @@ use Infocyph\Omnibus\Tests\Fixtures\InMemoryLockProvider;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\TransportRegistry;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use Infocyph\Omnibus\Transport\Sender;
+use InvalidArgumentException;
+use RuntimeException;
 
 test('unique lease survives retries and ends on settlement', function (): void {
     $locks = new InMemoryLockProvider();
@@ -46,7 +55,7 @@ test('unique lease survives retries and ends on settlement', function (): void {
     $sender->send(new Envelope(new TestCommand('one')), 'work');
 
     expect(fn() => $sender->send(new Envelope(new TestCommand('two')), 'work'))
-        ->toThrow(Infocyph\Omnibus\Integration\CacheLayer\DuplicateMessage::class);
+        ->toThrow(DuplicateMessage::class);
 
     $reservation = [...$transport->receive('work')][0];
     $unique = $reservation->envelope()->last(UniqueStamp::class);
@@ -55,7 +64,7 @@ test('unique lease survives retries and ends on settlement', function (): void {
     $transport->release($reservation, 5);
     expect($locks->lastRefreshedLease)->toBe(305.0);
     expect(fn() => $sender->send(new Envelope(new TestCommand('two')), 'work'))
-        ->toThrow(Infocyph\Omnibus\Integration\CacheLayer\DuplicateMessage::class);
+        ->toThrow(DuplicateMessage::class);
 
     $clock->advance('+5 seconds');
     $redelivery = [...$transport->receive('work')][0];
@@ -104,7 +113,8 @@ test('unique sender preserves the primary send failure when lease cleanup also f
     $locks = new InMemoryLockProvider();
     $locks->releaseFails = true;
     $sender = new UniqueSender(
-        new class implements Infocyph\Omnibus\Transport\Sender {
+        new class implements Sender {
+            #[\Override]
             public function send(Envelope $envelope, string $queue): Envelope
             {
                 unset($envelope, $queue);
@@ -354,6 +364,7 @@ test('after-response dispatch delegates timing to the host runtime', function ()
             $this->callbacks = &$callbacks;
         }
 
+        #[\Override]
         public function defer(callable $callback): void
         {
             $this->callbacks[] = $callback;
@@ -361,7 +372,7 @@ test('after-response dispatch delegates timing to the host runtime', function ()
     };
     $sender = new RecordingSender();
     $dispatcher = new AfterResponseDispatcher(
-        new MessageBus(new RouteMap(default: new Infocyph\Omnibus\Routing\Route('recording')), new TransportRegistry([
+        new MessageBus(new RouteMap(default: new Route('recording')), new TransportRegistry([
             'recording' => $sender,
         ])),
         $runtime,
