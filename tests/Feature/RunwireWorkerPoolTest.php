@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\RunwireWorkerPoolBackend;
 use Infocyph\Omnibus\Consumer\Worker;
@@ -9,13 +12,14 @@ use Infocyph\Omnibus\Consumer\WorkerOptions;
 use Infocyph\Omnibus\Consumer\WorkerPool;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Failure\InMemoryFailureStore;
-use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
+use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Retry\ExponentialRetryStrategy;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use RuntimeException;
 
 function omnibusRunwireIdleWorker(): Worker
 {

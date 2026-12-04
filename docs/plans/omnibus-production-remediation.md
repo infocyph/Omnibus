@@ -132,3 +132,5 @@ All applicable blocking rules have verified evidence against the final candidate
 - B04.18: qualify HandlerInvokerTest and NativeRedisPolicyTest; import native classes and declare six HandlerMiddleware overrides. Target 51 historical internal/override findings; preserve middleware failure and native Redis/Valkey policy assertions. Cumulative hosted verification pending.
 
 - B04.19: qualify BrokerTransportTest and RedisTransportTest under the unit test namespace; import native exceptions and clock. Target 42 historical internal-access findings; preserve malformed broker, Redis response, receipt, poison-message and settlement assertions. No runtime or detector changes. Cumulative hosted verification pending.
+
+- B04.20: qualify EventDispatcherTest, NativeMemcachedPolicyTest, NativeRedisTransportTest and RunwireWorkerPoolTest under their test namespaces; import native classes and declare two PSR event interface overrides. Target 53 historical internal/override findings. Preserve event propagation, native service, lease, restart and lifecycle assertions. Cumulative hosted verification pending.
