@@ -50,7 +50,7 @@ function benchmarkMiddleware(int $iterations, callable $operation): array
     $elapsed = hrtime(true) - $started;
 
     return [
-        'operations_per_second' => (float) $iterations / ($elapsed / 1_000_000_000.0),
+        'operations_per_second' => (float) $iterations / ((float) $elapsed / 1_000_000_000.0),
         'ns_per_operation' => $elapsed / $iterations,
         'peak_memory_bytes' => memory_get_peak_usage(true),
         'memory_growth_bytes' => memory_get_usage(true) - $memory,
@@ -71,7 +71,7 @@ $handlers = new HandlerMap([
 $results = [
     'handler_map_direct' => benchmarkMiddleware(
         $iterations,
-        static fn() => ($handlers->for($message))($message, $envelope, 'benchmark'),
+        static fn(): mixed => ($handlers->for($message))($message, $envelope, 'benchmark'),
     ),
 ];
 
@@ -83,7 +83,7 @@ foreach ([0, 1, 3, 5, 10] as $count) {
     $invoker = new HandlerInvoker($handlers, $middleware);
     $results['invoker_' . $count] = benchmarkMiddleware(
         $iterations,
-        static fn() => $invoker->invoke($message, $envelope, $context),
+        static fn(): mixed => $invoker->invoke($message, $envelope, $context),
     );
 }
 

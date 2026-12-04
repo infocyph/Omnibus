@@ -48,6 +48,10 @@ final class WorkflowSoakSender implements Sender
 
     public function __construct(private ?int $failAt = null) {}
 
+    /**
+     * @throws InvalidArgumentException
+     * @throws RuntimeException
+     */
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {

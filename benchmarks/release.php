@@ -501,7 +501,7 @@ function durableBaselines(): array
             $batchMs = (hrtime(true) - $batchStarted) / 1_000_000;
             foreach ($reservations as $reservation) {
                 $transport->acknowledge($reservation);
-                $latencies[] = $batchMs / (float) count($reservations);
+                $latencies[] = (float) $batchMs / (float) count($reservations);
                 $handled++;
             }
         }

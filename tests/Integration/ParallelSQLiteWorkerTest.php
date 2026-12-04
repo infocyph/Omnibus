@@ -22,6 +22,9 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusParallelSQLiteSerializer(): JsonEnvelopeSerializer
 {
     return new JsonEnvelopeSerializer(
@@ -37,6 +40,9 @@ function omnibusParallelSQLiteSerializer(): JsonEnvelopeSerializer
     );
 }
 
+/**
+ * @throws RuntimeException
+ */
 function omnibusTerminateParallelSQLiteChild(int $signal): never
 {
     pcntl_sigprocmask(SIG_UNBLOCK, [$signal]);
@@ -161,14 +167,14 @@ test('parallel SQLite consumers reserve every message exactly once', function ()
 
         foreach ($children as $index => $pid) {
             $status = 0;
-            if (pcntl_waitpid($pid, $status) !== $pid || !is_int($status)) {
+            if (pcntl_waitpid($pid, $status) !== $pid) {
                 throw new RuntimeException('Unable to reap parallel SQLite child.');
             }
             $exitCode = pcntl_wifexited($status) ? pcntl_wexitstatus($status) : null;
             $cleanSignal = pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGTERM;
             if ($exitCode !== 0 && !$cleanSignal) {
                 $detail = 'no child report was written';
-                $report = $reports[$index];
+                $report = $reports[$index] ?? throw new RuntimeException('Missing parallel child report path.');
                 if (is_file($report)) {
                     $decoded = json_decode((string) file_get_contents($report), true);
                     if (is_array($decoded) && is_string($decoded['error'] ?? null)) {

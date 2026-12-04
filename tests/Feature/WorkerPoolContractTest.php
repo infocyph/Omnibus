@@ -300,9 +300,7 @@ test('native worker pool leaves unrelated child status owned by the host', funct
 
         $status = 0;
         $waited = pcntl_waitpid($externalPid, $status);
-        if (!is_int($status)) {
-            throw new RuntimeException('Child wait returned an invalid status.');
-        }
+        /** @var int $status */
         expect($waited)->toBe($externalPid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);

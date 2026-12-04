@@ -231,7 +231,7 @@ try {
 
     foreach ($children as $pid) {
         $status = 0;
-        if (pcntl_waitpid($pid, $status) !== $pid || !is_int($status) || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
+        if (pcntl_waitpid($pid, $status) !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
             throw new RuntimeException(sprintf('Contention worker %d failed.', $pid));
         }
     }
@@ -267,7 +267,7 @@ try {
         $reservationCount += $workerReservations;
         $totalReceiveNanoseconds += $workerNanoseconds;
         $workerMeanReceiveMilliseconds[] = $workerCalls > 0
-            ? ($workerNanoseconds / $workerCalls) / 1_000_000.0
+            ? (float) ($workerNanoseconds / $workerCalls) / 1_000_000.0
             : 0.0;
         foreach ($workerLatencies as $latency) {
             if (!is_int($latency) || $latency < 0) {
@@ -298,7 +298,7 @@ try {
         'reservation_count' => $reservationCount,
         'total_receive_ns' => $totalReceiveNanoseconds,
         'mean_receive_ms' => $receiveCalls > 0
-            ? ($totalReceiveNanoseconds / $receiveCalls) / 1_000_000.0
+            ? (float) ($totalReceiveNanoseconds / $receiveCalls) / 1_000_000.0
             : 0.0,
         'mean_receive_ms_per_worker' => array_sum($workerMeanReceiveMilliseconds) / (float) $consumers,
         'receive_p50_ms' => $percentile(0.50),

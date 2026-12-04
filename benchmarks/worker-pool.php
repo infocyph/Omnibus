@@ -46,7 +46,10 @@ final class WorkerPoolBenchmarkLifecycle implements WorkerLifecycle
     }
 }
 
-/** @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float} */
+/**
+ * @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolMeasure(callable $operation): array
 {
     $beforeUsage = getrusage();
@@ -54,9 +57,6 @@ function omnibusWorkerPoolMeasure(callable $operation): array
     $operation();
     $elapsed = (hrtime(true) - $started) / 1_000_000;
     $afterUsage = getrusage();
-    if ($beforeUsage === false || $afterUsage === false) {
-        throw new RuntimeException('Unable to measure worker pool CPU usage.');
-    }
     $cpuMs = (omnibusWorkerPoolCpuSeconds($afterUsage) - omnibusWorkerPoolCpuSeconds($beforeUsage)) * 1_000.0;
 
     return [
@@ -94,6 +94,10 @@ function omnibusWorkerPoolBackend(string $name): WorkerPoolBackend
     };
 }
 
+/**
+ * @throws InvalidArgumentException
+ * @throws Exception
+ */
 function omnibusWorkerPoolConsumer(int $messages, ?string $report = null): Consumer
 {
     $clock = new SystemClock();
@@ -124,7 +128,10 @@ function omnibusWorkerPoolFileSize(string $path): int
     return is_file($path) ? (int) filesize($path) : 0;
 }
 
-/** @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled:int} */
+/**
+ * @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled:int}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolProcessing(string $backend, int $concurrency, int $messages): array
 {
     $report = tempnam(sys_get_temp_dir(), 'omnibus-pool-benchmark-');
@@ -177,7 +184,10 @@ function omnibusWorkerPoolProcessing(string $backend, int $concurrency, int $mes
     }
 }
 
-/** @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled_cycles:int,memory_growth_bytes:int} */
+/**
+ * @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled_cycles:int,memory_growth_bytes:int}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolRecycle(string $backend, int $cycles): array
 {
     $report = tempnam(sys_get_temp_dir(), 'omnibus-pool-recycle-');

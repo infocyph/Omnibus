@@ -32,9 +32,7 @@ test('UID 6 resets monotonic state after fork without changing canonical IDs', f
         $parentId = ULID::generateMonotonic($fixed);
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
-        if (!is_int($status)) {
-            throw new RuntimeException('Child wait returned an invalid status.');
-        }
+        /** @var int $status */
         expect($reaped)->toBe($pid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);
