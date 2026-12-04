@@ -23,7 +23,7 @@ use Infocyph\Omnibus\Transport\TransportRegistry;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 
-require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
+require dirname(__DIR__) . '/vendor/autoload.php';
 
 final readonly class ExampleWork
 {

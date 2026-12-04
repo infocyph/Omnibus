@@ -10,7 +10,7 @@ use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Transport\SyncTransport;
 use Infocyph\Omnibus\Transport\TransportRegistry;
 
-require __DIR__ . '/vendor/autoload.php';
+require dirname(__DIR__) . '/vendor/autoload.php';
 
 final readonly class ExampleFpmMessage
 {

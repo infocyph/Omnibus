@@ -176,7 +176,8 @@ PSR-14 event, a host-managed worker, and idempotent duplicate business keys.
 ``examples/runwire-forwarding.php`` checks direct/intermediary/Fiber forwarding
 and fresh request lifetimes through a persistent Runwire runtime. CI additionally
 installs the production Composer archive in an isolated ``--no-dev`` consumer,
-repeats the standalone probe against that consumer's autoloader, and issues an
+repeats the standalone probe copied into that consumer's ``examples/`` directory,
+loads the consumer's fixed autoloader path, and issues an
 actual FastCGI request to PHP-FPM using ``examples/fpm-request.php``.
 Run a strict Sphinx build with:
 

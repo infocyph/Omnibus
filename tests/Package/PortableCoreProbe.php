@@ -42,10 +42,10 @@ if ($autoload === '--source') {
             return;
         }
     });
-} elseif ($autoload !== '' && is_file($autoload)) {
-    require $autoload;
+} elseif ($autoload === '' || $autoload === '--installed') {
+    require dirname(__DIR__, 2) . '/vendor/autoload.php';
 } else {
-    throw new RuntimeException('Portable-core probe requires an isolated consumer autoloader or --source.');
+    throw new RuntimeException('Portable-core probe expects --installed or --source.');
 }
 
 if (extension_loaded('pcntl') || extension_loaded('posix')) {

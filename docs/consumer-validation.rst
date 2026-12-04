@@ -41,7 +41,10 @@ Development-only paths must not occur in the release archive.
 PHP-FPM request
 ---------------
 
-CI copies ``examples/fpm-request.php`` into that standalone consumer, mounts
+CI copies the executable probes into the consumer's ``examples/`` directory,
+so each loads the consumer's fixed ``vendor/autoload.php`` path without accepting
+an arbitrary executable path from command-line input. CI copies
+``examples/fpm-request.php`` into that directory, mounts
 it into an official PHP-FPM container and issues a genuine FastCGI request.
 The probe dispatches a synchronous handler and validates the HTTP status and
 JSON response using **only core** package dependencies, without PCNTL/POSIX

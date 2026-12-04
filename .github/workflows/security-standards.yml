@@ -184,18 +184,21 @@ jobs:
           test ! -e vendor/infocyph/omnibus/tests
           test ! -e vendor/infocyph/omnibus/docs
       - name: Run standalone example against independent production autoloader
-        run: php examples/standalone-consumer.php "$RUNNER_TEMP/consumer/vendor/autoload.php"
+        run: |
+          mkdir -p "$RUNNER_TEMP/consumer/examples"
+          cp examples/standalone-consumer.php "$RUNNER_TEMP/consumer/examples/"
+          php "$RUNNER_TEMP/consumer/examples/standalone-consumer.php"
       - name: Verify actual FastCGI request in PHP-FPM
         run: |
-          cp examples/fpm-request.php "$RUNNER_TEMP/consumer/fpm-request.php"
+          cp examples/fpm-request.php "$RUNNER_TEMP/consumer/examples/fpm-request.php"
           sudo apt-get update -qq
           sudo apt-get install -y -qq libfcgi-bin
           docker run --rm -d --name omnibus-consumer-fpm -p 127.0.0.1:9090:9000 \
             -v "$RUNNER_TEMP/consumer:/app:ro" -w /app php:8.4-fpm-alpine
           success=0
           for attempt in $(seq 1 30); do
-            response="$(SCRIPT_FILENAME=/app/fpm-request.php SCRIPT_NAME=/fpm-request.php \
-              REQUEST_METHOD=GET REQUEST_URI=/fpm-request.php SERVER_PROTOCOL=HTTP/1.1 \
+            response="$(SCRIPT_FILENAME=/app/examples/fpm-request.php SCRIPT_NAME=/examples/fpm-request.php \
+              REQUEST_METHOD=GET REQUEST_URI=/examples/fpm-request.php SERVER_PROTOCOL=HTTP/1.1 \
               DOCUMENT_ROOT=/app cgi-fcgi -bind -connect 127.0.0.1:9090 2>&1)" || {
                 sleep 1
                 continue
@@ -215,7 +218,8 @@ jobs:
           composer require --update-no-dev --no-interaction --prefer-dist --no-progress \
             "infocyph/dblayer:^6.2" "infocyph/cachelayer:^4.2" "infocyph/runwire:^4.0.1"
           composer check-platform-reqs
-          php "$GITHUB_WORKSPACE/examples/runwire-forwarding.php" "$RUNNER_TEMP/consumer/vendor/autoload.php"
+          cp "$GITHUB_WORKSPACE/examples/runwire-forwarding.php" examples/runwire-forwarding.php
+          php examples/runwire-forwarding.php
       - name: Close PHP-FPM container
         if: always()
         run: docker rm -f omnibus-consumer-fpm >/dev/null 2>&1 || true
