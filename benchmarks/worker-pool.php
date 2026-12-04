@@ -64,13 +64,23 @@ function omnibusWorkerPoolMeasure(callable $operation): array
     ];
 }
 
-/** @param array<string, int> $usage */
+/**
+ * @param array<array-key, mixed> $usage
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolCpuSeconds(array $usage): float
 {
-    return ($usage['ru_utime.tv_sec'] ?? 0)
-        + (($usage['ru_utime.tv_usec'] ?? 0) / 1_000_000)
-        + ($usage['ru_stime.tv_sec'] ?? 0)
-        + (($usage['ru_stime.tv_usec'] ?? 0) / 1_000_000);
+    $userSeconds = $usage['ru_utime.tv_sec'] ?? null;
+    $userMicros = $usage['ru_utime.tv_usec'] ?? null;
+    $systemSeconds = $usage['ru_stime.tv_sec'] ?? null;
+    $systemMicros = $usage['ru_stime.tv_usec'] ?? null;
+    if (!is_int($userSeconds) || !is_int($userMicros)
+        || !is_int($systemSeconds) || !is_int($systemMicros)) {
+        throw new RuntimeException('Malformed worker pool CPU usage report.');
+    }
+
+    return (float) ($userSeconds + $systemSeconds)
+        + (float) ($userMicros + $systemMicros) / 1_000_000.0;
 }
 
 function omnibusWorkerPoolBackend(string $name): WorkerPoolBackend

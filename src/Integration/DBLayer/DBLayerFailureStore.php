@@ -33,6 +33,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         $runwire?->registerConnection($connection);
     }
 
+    #[\Override]
     public function add(FailedMessage $failure): void
     {
         $kind = $failure->envelope === null ? 'raw' : 'envelope';
@@ -81,6 +82,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         }, 3);
     }
 
+    #[\Override]
     public function all(int $limit = 100): array
     {
         if ($limit < 1 || $limit > 1_000) {
@@ -94,6 +96,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         return array_values(array_map($this->hydrate(...), $rows));
     }
 
+    #[\Override]
     public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
     {
         if (!is_finite($leaseSeconds) || $leaseSeconds <= 0.0) {
@@ -148,11 +151,13 @@ final readonly class DBLayerFailureStore implements FailureStore
         );
     }
 
+    #[\Override]
     public function clear(): int
     {
         return $this->connection->delete("DELETE FROM {$this->table}");
     }
 
+    #[\Override]
     public function find(string $id): ?FailedMessage
     {
         $rows = $this->connection->select(
@@ -163,6 +168,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         return isset($rows[0]) ? $this->hydrate($rows[0]) : null;
     }
 
+    #[\Override]
     public function markRetrySent(FailureRetryClaim $claim): bool
     {
         return $this->connection->update(
@@ -171,6 +177,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         ) === 1;
     }
 
+    #[\Override]
     public function prune(\DateTimeImmutable $before): int
     {
         return $this->connection->delete(
@@ -179,6 +186,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         );
     }
 
+    #[\Override]
     public function releaseRetry(FailureRetryClaim $claim): bool
     {
         return $this->connection->update(
@@ -187,6 +195,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         ) === 1;
     }
 
+    #[\Override]
     public function remove(string $id): bool
     {
         return $this->connection->delete(
@@ -195,6 +204,7 @@ final readonly class DBLayerFailureStore implements FailureStore
         ) === 1;
     }
 
+    #[\Override]
     public function removeRetried(FailureRetryClaim $claim): bool
     {
         return $this->connection->delete(

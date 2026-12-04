@@ -19,6 +19,7 @@ final class InMemoryFailureStore implements FailureStore
 
     public function __construct(private readonly ClockInterface $clock = new SystemClock()) {}
 
+    #[\Override]
     public function add(FailedMessage $failure): void
     {
         $existing = $this->failures[$failure->id] ?? null;
@@ -43,6 +44,7 @@ final class InMemoryFailureStore implements FailureStore
         ];
     }
 
+    #[\Override]
     public function all(int $limit = 100): array
     {
         if ($limit < 1 || $limit > 1_000) {
@@ -52,6 +54,7 @@ final class InMemoryFailureStore implements FailureStore
         return array_slice(array_values($this->failures), 0, $limit);
     }
 
+    #[\Override]
     public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
     {
         self::validateLease($leaseSeconds);
@@ -77,6 +80,7 @@ final class InMemoryFailureStore implements FailureStore
         return new FailureRetryClaim($failure, $token, $expiresAt);
     }
 
+    #[\Override]
     public function clear(): int
     {
         $count = count($this->failures);
@@ -86,11 +90,13 @@ final class InMemoryFailureStore implements FailureStore
         return $count;
     }
 
+    #[\Override]
     public function find(string $id): ?FailedMessage
     {
         return $this->failures[$id] ?? null;
     }
 
+    #[\Override]
     public function markRetrySent(FailureRetryClaim $claim): bool
     {
         $id = $claim->failure->id;
@@ -106,6 +112,7 @@ final class InMemoryFailureStore implements FailureStore
         return true;
     }
 
+    #[\Override]
     public function prune(\DateTimeImmutable $before): int
     {
         $removed = 0;
@@ -121,6 +128,7 @@ final class InMemoryFailureStore implements FailureStore
         return $removed;
     }
 
+    #[\Override]
     public function releaseRetry(FailureRetryClaim $claim): bool
     {
         $id = $claim->failure->id;
@@ -136,6 +144,7 @@ final class InMemoryFailureStore implements FailureStore
         return true;
     }
 
+    #[\Override]
     public function remove(string $id): bool
     {
         if (!isset($this->failures[$id])) {
@@ -147,6 +156,7 @@ final class InMemoryFailureStore implements FailureStore
         return true;
     }
 
+    #[\Override]
     public function removeRetried(FailureRetryClaim $claim): bool
     {
         $id = $claim->failure->id;

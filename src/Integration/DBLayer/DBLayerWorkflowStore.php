@@ -50,6 +50,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         $this->items = SqlIdentifier::quote($this->itemTable, $driver);
     }
 
+    #[\Override]
     public function cancel(string $id): WorkflowTransition
     {
         return $this->stateTransaction(function (Connection $connection) use ($id): WorkflowTransition {
@@ -79,6 +80,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         });
     }
 
+    #[\Override]
     public function claimPending(
         string $id,
         int $limit = 100,
@@ -119,6 +121,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return $resolved;
     }
 
+    #[\Override]
     public function confirmDispatched(string $id, string $itemId, string $claimToken): void
     {
         $confirmed = $this->connection->transaction(function (Connection $connection) use (
@@ -148,16 +151,19 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         }
     }
 
+    #[\Override]
     public function createBatch(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'batch', $envelopes, $queue);
     }
 
+    #[\Override]
     public function createChain(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'chain', $envelopes, $queue);
     }
 
+    #[\Override]
     public function fail(string $id, string $itemId, int $index): WorkflowTransition
     {
         return $this->stateTransaction(function (Connection $connection) use ($id, $itemId, $index): WorkflowTransition {
@@ -196,6 +202,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         });
     }
 
+    #[\Override]
     public function find(string $id): ?WorkflowState
     {
         $rows = $this->connection->select(
@@ -206,6 +213,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return isset($rows[0]) ? $this->hydrateState($rows[0]) : null;
     }
 
+    #[\Override]
     public function findItemByMessageId(string $messageId): ?WorkflowItem
     {
         $rows = $this->writerSelect(
@@ -216,6 +224,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return isset($rows[0]) ? $this->hydrateItem($rows[0]) : null;
     }
 
+    #[\Override]
     public function itemStatus(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $rows = $this->writerSelect(
@@ -247,6 +256,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return self::status($rows[0]);
     }
 
+    #[\Override]
     public function markHandled(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $changed = $this->connection->update(
@@ -273,6 +283,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         ));
     }
 
+    #[\Override]
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {
         $changed = $this->connection->update(
@@ -287,6 +298,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         }
     }
 
+    #[\Override]
     public function succeed(string $id, string $itemId, int $index): WorkflowTransition
     {
         return $this->stateTransaction(function (Connection $connection) use ($id, $itemId, $index): WorkflowTransition {

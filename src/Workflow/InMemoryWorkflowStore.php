@@ -35,6 +35,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
 
     public function __construct(private readonly ClockInterface $clock = new SystemClock()) {}
 
+    #[\Override]
     public function cancel(string $id): WorkflowTransition
     {
         $workflow = &$this->workflow($id);
@@ -64,6 +65,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         );
     }
 
+    #[\Override]
     public function claimPending(
         string $id,
         int $limit = 100,
@@ -87,6 +89,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
             : $this->claimBatchItems($id, $limit, $expiresAt);
     }
 
+    #[\Override]
     public function confirmDispatched(string $id, string $itemId, string $claimToken): void
     {
         $entry = &$this->entryByItem($this->workflow($id), $itemId);
@@ -105,16 +108,19 @@ final class InMemoryWorkflowStore implements WorkflowStore
         }
     }
 
+    #[\Override]
     public function createBatch(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'batch', $envelopes, $queue);
     }
 
+    #[\Override]
     public function createChain(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'chain', $envelopes, $queue);
     }
 
+    #[\Override]
     public function fail(string $id, string $itemId, int $index): WorkflowTransition
     {
         $workflow = &$this->workflow($id);
@@ -155,6 +161,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         );
     }
 
+    #[\Override]
     public function find(string $id): ?WorkflowState
     {
         $workflow = $this->workflows[$id] ?? null;
@@ -162,6 +169,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $workflow === null ? null : $this->state($id, $workflow);
     }
 
+    #[\Override]
     public function findItemByMessageId(string $messageId): ?WorkflowItem
     {
         $location = $this->messageIndex[$messageId] ?? null;
@@ -177,6 +185,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $entry['item'];
     }
 
+    #[\Override]
     public function itemStatus(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $entry = $this->entry($this->workflow($id), $index);
@@ -185,6 +194,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         return $entry['status'];
     }
 
+    #[\Override]
     public function markHandled(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $workflow = &$this->workflow($id);
@@ -216,6 +226,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         throw new \LogicException('Unhandled workflow item status.');
     }
 
+    #[\Override]
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {
         $entry = &$this->entryByItem($this->workflow($id), $itemId);
@@ -230,6 +241,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
         $entry['claim_until'] = null;
     }
 
+    #[\Override]
     public function succeed(string $id, string $itemId, int $index): WorkflowTransition
     {
         $workflow = &$this->workflow($id);
