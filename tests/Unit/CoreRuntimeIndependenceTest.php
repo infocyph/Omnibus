@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\Worker;
 use Infocyph\Omnibus\Consumer\WorkerOptions;
@@ -14,6 +17,7 @@ use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use RuntimeException;
 
 test('core and FPM-compatible paths keep optional integrations and process extensions optional', function (): void {
     $composerPath = dirname(__DIR__, 2) . '/composer.json';

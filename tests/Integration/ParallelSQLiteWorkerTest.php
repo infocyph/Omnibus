@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
 use Infocyph\DBLayer\Exceptions\TransactionException;
@@ -16,6 +18,9 @@ use Infocyph\Omnibus\Serialization\MessageCodecRegistry;
 use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use PDO;
+use RuntimeException;
+use Throwable;
 
 function omnibusParallelSQLiteSerializer(): JsonEnvelopeSerializer
 {

@@ -315,7 +315,7 @@ test('Runwire binding rejects invalid ownership, cancellation, and stale runtime
     $cancelled = RequestContext::create($runtime, requestId: 'cancelled');
     $cancelled->cancel(CancellationReason::HOST_CANCELLED);
     expect(fn() => $binding->withRunwire($runtime, static fn(): null => null, $cancelled))
-        ->toThrow(Infocyph\Runwire\Exception\CancelledException::class);
+        ->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
 
     expect(fn() => $binding->withRunwire(
         omnibusRunwireRuntime(generation: 1),

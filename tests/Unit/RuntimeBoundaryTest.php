@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\ConsumerResult;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Failure\FailedMessage;
@@ -13,6 +16,8 @@ use Infocyph\Omnibus\Transport\Reservation;
 use Infocyph\Omnibus\Transport\ReservationReceipt;
 use Infocyph\Omnibus\Workflow\WorkflowState;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
+use InvalidArgumentException;
+use RuntimeException;
 
 test('queue names are bounded consistently at public boundaries', function (): void {
     QueueName::assert('billing.high-priority');
