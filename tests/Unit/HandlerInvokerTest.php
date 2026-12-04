@@ -94,6 +94,7 @@ test('handler middleware may transform or short circuit results', function (): v
             HandlerContext $context,
             callable $next,
         ): mixed {
+            unset($next);
             if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
@@ -140,6 +141,7 @@ test('handler and middleware exceptions propagate unchanged', function (): void 
             HandlerContext $context,
             callable $next,
         ): mixed {
+            unset($next);
             if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
@@ -239,6 +241,7 @@ test('sync transport stamps short circuit results and propagates middleware exce
             HandlerContext $context,
             callable $next,
         ): mixed {
+            unset($next);
             if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
@@ -253,6 +256,7 @@ test('sync transport stamps short circuit results and propagates middleware exce
             HandlerContext $context,
             callable $next,
         ): mixed {
+            unset($next);
             if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Handler middleware arguments are inconsistent.');
             }
