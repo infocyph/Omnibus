@@ -118,6 +118,9 @@ test('consumer rejects poison payloads once without invoking retry or handlers',
     $receiver = new class implements Receiver {
         public int $rejected = 0;
 
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
@@ -148,6 +151,9 @@ test('consumer rejects poison payloads once without invoking retry or handlers',
             $this->rejected += $reservation->attempt;
         }
 
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0.0): void
         {
@@ -204,6 +210,9 @@ test('consumer retries middleware failures with reservation context and then ack
         /** @param list<HandlerContext> $contexts */
         public function __construct(public array &$contexts) {}
 
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function process(
             object $message,
@@ -254,6 +263,10 @@ test('consumer records exhausted middleware failures and acknowledges successful
         'work',
     );
     $throwing = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         * @throws RuntimeException
+         */
         #[\Override]
         public function process(
             object $message,
@@ -283,6 +296,9 @@ test('consumer records exhausted middleware failures and acknowledges successful
     $handled = 0;
     $transport->send(new Envelope(new TestCommand('cached')), 'work');
     $shortCircuit = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function process(
             object $message,

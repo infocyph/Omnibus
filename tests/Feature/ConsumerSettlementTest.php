@@ -41,6 +41,9 @@ test('settlement failures propagate without being treated as handler failures', 
 
         public function __construct(private readonly Reservation $reservation) {}
 
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
@@ -100,6 +103,9 @@ test('terminal failure persistence precedes destructive rejection', function ():
     $transport = new InMemoryTransport($clock);
     $transport->send(new Envelope(new TestCommand('terminal')), 'default');
     $failures = new class implements FailureStore {
+        /**
+         * @throws RuntimeException
+         */
         #[\Override]
         public function add(FailedMessage $failure): void
         {
@@ -118,6 +124,9 @@ test('terminal failure persistence precedes destructive rejection', function ():
             return 0;
         }
 
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
         {

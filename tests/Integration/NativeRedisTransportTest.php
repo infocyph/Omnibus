@@ -37,7 +37,7 @@ test('native Redis-compatible service completes reservation and settlement lifec
         $redis->auth($password);
     }
 
-    $prefix = 'omnibus_'.$backend.'_matrix_'.getmypid();
+    $prefix = 'omnibus_'.$backend.'_matrix_'.IntegrationEnvironment::processId();
     $queue = 'native';
     $tag = sprintf('{%s:%s}', $prefix, $queue);
     $keys = [

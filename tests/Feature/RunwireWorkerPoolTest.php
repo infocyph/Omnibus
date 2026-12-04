@@ -21,6 +21,9 @@ use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
 use RuntimeException;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusRunwireIdleWorker(): Worker
 {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -43,7 +46,7 @@ function omnibusRunwireIdleWorker(): Worker
 test('runwire worker pool stop before run creates no child', function (): void {
     $created = false;
     $pool = new WorkerPool(
-        static function () use (&$created): Worker {
+        static function () use (&$created): never {
             $created = true;
 
             throw new RuntimeException('factory must not run');

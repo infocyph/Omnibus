@@ -292,7 +292,11 @@ test('worker restores parent signal handlers after execution', function (): void
 
         expect(pcntl_signal_get_handler(15))->toBe($handler);
     } finally {
-        pcntl_signal(SIGTERM, $previous);
+        pcntl_signal(SIGTERM, is_callable($previous) ? $previous : match ($previous) {
+            SIG_DFL => SIG_DFL,
+            SIG_IGN => SIG_IGN,
+            default => throw new RuntimeException('Unexpected previous signal handler.'),
+        });
     }
 });
 
@@ -318,7 +322,7 @@ test('worker pool validates process limits before execution', function (): void 
 test('worker pool stop requests are idempotent before native startup', function (): void {
     $created = false;
     $pool = new WorkerPool(
-        static function () use (&$created): Worker {
+        static function () use (&$created): never {
             $created = true;
 
             throw new RuntimeException('factory must not run');
@@ -497,6 +501,10 @@ test('worker pool restores parent signal handlers after execution', function ():
             ->toThrow(RuntimeException::class, 'exhausted its restart budget');
         expect(pcntl_signal_get_handler(15))->toBe($handler);
     } finally {
-        pcntl_signal(SIGTERM, $previous);
+        pcntl_signal(SIGTERM, is_callable($previous) ? $previous : match ($previous) {
+            SIG_DFL => SIG_DFL,
+            SIG_IGN => SIG_IGN,
+            default => throw new RuntimeException('Unexpected previous signal handler.'),
+        });
     }
 });

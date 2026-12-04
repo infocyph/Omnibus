@@ -184,7 +184,7 @@ test('worker pool backends service lifecycle and cancel crash restarts during ba
     );
     try {
         $pool = new WorkerPool(
-            static function (int $slot) use ($report): Worker {
+            static function (int $slot) use ($report): never {
                 file_put_contents($report, $slot . PHP_EOL, FILE_APPEND | LOCK_EX);
                 if ($slot === 0) {
                     throw new RuntimeException('backoff crash');
@@ -228,7 +228,7 @@ test('worker pool backends restart pending slots and exhaust the crash budget', 
     }
     try {
         $pool = new WorkerPool(
-            static function () use ($report): Worker {
+            static function () use ($report): never {
                 file_put_contents($report, 'crash' . PHP_EOL, FILE_APPEND | LOCK_EX);
                 throw new RuntimeException('scheduled crash');
             },

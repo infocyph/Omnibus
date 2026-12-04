@@ -41,7 +41,7 @@ use LogicException;
 use RuntimeException;
 
 /**
- * @throws InvalidArgumentException
+ * @throws \InvalidArgumentException
  */
 function omnibusRecoveryRuntime(): RuntimeContext
 {

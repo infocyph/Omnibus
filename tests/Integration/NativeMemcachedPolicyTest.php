@@ -28,7 +28,7 @@ test('native Memcached service preserves the unique-message lease lifecycle', fu
 
     $memcached = new Memcached();
     $memcached->addServer($host, (int) $port);
-    $probeKey = 'omnibus:probe:'.getmypid();
+    $probeKey = 'omnibus:probe:'.IntegrationEnvironment::processId();
     $memcached->set($probeKey, 'ready', 5);
     if ($memcached->getResultCode() !== Memcached::RES_SUCCESS) {
         throw new RuntimeException('The configured Memcached service is unreachable.');
@@ -37,7 +37,7 @@ test('native Memcached service preserves the unique-message lease lifecycle', fu
 
     $locks = new DetachedLeaseAdapter(new MemcachedLockProvider(
         $memcached,
-        'omnibus:test:'.getmypid().':',
+        'omnibus:test:'.IntegrationEnvironment::processId().':',
     ));
     $transport = new UniqueTransport(
         new InMemoryTransport(

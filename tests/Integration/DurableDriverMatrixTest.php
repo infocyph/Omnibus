@@ -36,7 +36,16 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
-/** @return array<string, mixed>|null */
+/**
+ * @return array<string, mixed>|null
+ * @throws LogicException
+ * @throws \InvalidArgumentException
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException
+ * @throws \Infocyph\DBLayer\Exceptions\QueryException
+ * @throws \Infocyph\Runwire\Exception\CancelledException
+ * @throws Throwable
+ */
 function omnibusServiceDatabase(string $driver): ?array
 {
     $pdoDriver = match ($driver) {

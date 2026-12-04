@@ -44,7 +44,7 @@ test('native Redis-compatible counters execute rate-limit and circuit-breaker po
         $redis->auth($password);
     }
 
-    $namespace = 'omnibus_'.$backend.'_policy_'.(getmypid() ?: throw new RuntimeException('Unable to resolve integration process ID.'));
+    $namespace = 'omnibus_'.$backend.'_policy_'.IntegrationEnvironment::processId();
     $counters = AtomicCounters::redis($namespace, client: $redis);
     $locks = new RedisLockProvider($redis, $namespace.':locks:');
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -102,7 +102,7 @@ test('native Redis-compatible receive preflight leaves corrupt state unchanged',
         $redis->auth($password);
     }
 
-    $prefix = 'omnibus_' . $backend . '_transport_' . (getmypid() ?: throw new RuntimeException('Unable to resolve integration process ID.')) . '_' . bin2hex(random_bytes(4));
+    $prefix = 'omnibus_' . $backend . '_transport_' . IntegrationEnvironment::processId() . '_' . bin2hex(random_bytes(4));
     $queue = 'work';
     $tag = sprintf('{%s:%s}', $prefix, $queue);
     $keys = [
@@ -196,7 +196,7 @@ test('native Redis-compatible circuit state fences an older success from a newer
         $redis->auth($password);
     }
 
-    $namespace = 'omnibus_' . $backend . '_circuit_fence_' . (getmypid() ?: throw new RuntimeException('Unable to resolve integration process ID.')) . '_' . bin2hex(random_bytes(4));
+    $namespace = 'omnibus_' . $backend . '_circuit_fence_' . IntegrationEnvironment::processId() . '_' . bin2hex(random_bytes(4));
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $scope = new CircuitBreakerScope(
         new DirectExecutionScope(),

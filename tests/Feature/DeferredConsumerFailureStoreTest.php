@@ -53,7 +53,7 @@ it('propagates failure-store factory failures without rejecting the reservation'
         new ExponentialRetryStrategy(maximumAttempts: 1),
         null,
         $clock,
-        failureStoreResolver: static fn(): FailureStore => throw $failure,
+        failureStoreResolver: static fn(): never => throw $failure,
     );
     expect(fn() => $consumer->run(visibilitySeconds: 0.01))->toThrow($failure);
     usleep(20000);

@@ -41,7 +41,7 @@ use WeakMap;
 use WeakReference;
 
 /**
- * @throws InvalidArgumentException
+ * @throws \InvalidArgumentException
  */
 function omnibusRunwireRuntime(int $generation = 1, bool $coroutines = false): RuntimeContext
 {
@@ -631,7 +631,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
         /**
          * @throws LogicException
          * @throws \Infocyph\Runwire\Exception\CancelledException
-         * @throws Throwable
+         * @throws \Throwable
          */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope

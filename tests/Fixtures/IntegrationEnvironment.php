@@ -279,4 +279,16 @@ final class IntegrationEnvironment
 
         return $required;
     }
+
+    /** @throws \RuntimeException */
+    public static function processId(): int
+    {
+        $pid = getmypid();
+        if ($pid === false) {
+            throw new \RuntimeException('Unable to resolve integration process ID.');
+        }
+
+        return $pid;
+    }
+
 }
