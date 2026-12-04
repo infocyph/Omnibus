@@ -25,7 +25,7 @@ test('handler invoker preserves synchronous and asynchronous callable arguments'
     $envelope = new Envelope(new TestCommand('ready'));
     $calls = [];
     $invoker = new HandlerInvoker(new HandlerMap([
-        TestCommand::class => static function (...$arguments) use (&$calls): string {
+        TestCommand::class => static function (mixed ...$arguments) use (&$calls): string {
             $calls[] = $arguments;
 
             return 'handled';
@@ -82,6 +82,9 @@ test('handler middleware nests in declaration order and preserves execution obje
 test('handler middleware may transform or short circuit results', function (): void {
     $handled = 0;
     $transform = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function process(
             object $message,
@@ -98,6 +101,9 @@ test('handler middleware may transform or short circuit results', function (): v
         }
     };
     $shortCircuit = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function process(
             object $message,
@@ -146,6 +152,10 @@ test('handler and middleware exceptions propagate unchanged', function (): void 
     $throwingMiddleware = new class($middlewareException) implements HandlerMiddleware {
         public function __construct(private Throwable $exception) {}
 
+        /**
+         * @throws LogicException
+         * @throws Throwable
+         */
         #[\Override]
         public function process(
             object $message,
@@ -200,6 +210,9 @@ test('sync transport applies middleware results and context without changing del
     $middleware = new class implements HandlerMiddleware {
         public ?HandlerContext $seen = null;
 
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function process(
             object $message,
@@ -248,6 +261,9 @@ test('sync transport applies middleware results and context without changing del
 
 test('sync transport stamps short circuit results and propagates middleware exceptions', function (): void {
     $shortCircuit = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         */
         #[\Override]
         public function process(
             object $message,
@@ -264,6 +280,10 @@ test('sync transport stamps short circuit results and propagates middleware exce
         }
     };
     $throwing = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         * @throws RuntimeException
+         */
         #[\Override]
         public function process(
             object $message,

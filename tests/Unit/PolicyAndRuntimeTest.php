@@ -59,8 +59,10 @@ test('unique lease survives retries and ends on settlement', function (): void {
 
     $reservation = [...$transport->receive('work')][0];
     $unique = $reservation->envelope()->last(UniqueStamp::class);
-    expect($unique)->toBeInstanceOf(UniqueStamp::class)
-        ->and($unique?->key)->toMatch('/^omnibus\.[a-f0-9]{32}$/D');
+    if (!$unique instanceof UniqueStamp) {
+        throw new \RuntimeException('Expected a unique lease stamp.');
+    }
+    expect($unique->key)->toMatch('/^omnibus\.[a-f0-9]{32}$/D');
     $transport->release($reservation, 5);
     expect($locks->lastRefreshedLease)->toBe(305.0);
     expect(fn() => $sender->send(new Envelope(new TestCommand('two')), 'work'))
@@ -114,8 +116,9 @@ test('unique sender preserves the primary send failure when lease cleanup also f
     $locks->releaseFails = true;
     $sender = new UniqueSender(
         new class implements Sender {
+            /** @throws DomainException */
             #[\Override]
-            public function send(Envelope $envelope, string $queue): Envelope
+            public function send(Envelope $envelope, string $queue): never
             {
                 unset($envelope, $queue);
 
@@ -139,7 +142,7 @@ test('overlap protection reports lease loss and always releases', function (): v
         static fn(): string => 'account:1',
     );
 
-    expect(fn() => $scope->run(new Envelope(new TestCommand('one')), static fn(): null => null))
+    expect(fn(): mixed => $scope->run(new Envelope(new TestCommand('one')), static fn(): null => null))
         ->toThrow(LeaseLost::class);
 
     $locks->refreshable = true;
@@ -161,7 +164,7 @@ test('rate limit and circuit breaker use CacheLayer atomic state', function (): 
     $envelope = new Envelope(new TestCommand('work'));
     $rate->run($envelope, static fn(): null => null);
     $rate->run($envelope, static fn(): null => null);
-    expect(fn() => $rate->run($envelope, static fn(): null => null))
+    expect(fn(): mixed => $rate->run($envelope, static fn(): null => null))
         ->toThrow(RateLimitExceeded::class);
 
     $circuit = new CircuitBreakerScope(
@@ -179,14 +182,14 @@ test('rate limit and circuit breaker use CacheLayer atomic state', function (): 
         } catch (RuntimeException) {
         }
     }
-    expect(fn() => $circuit->run($envelope, static fn(): null => null))
+    expect(fn(): mixed => $circuit->run($envelope, static fn(): null => null))
         ->toThrow(CircuitOpen::class);
 
     $clock->advance('+6 seconds');
     $probes = 0;
     expect($circuit->run($envelope, function () use ($circuit, $envelope, &$probes): string {
         $probes++;
-        expect(fn() => $circuit->run($envelope, static fn(): null => null))
+        expect(fn(): mixed => $circuit->run($envelope, static fn(): null => null))
             ->toThrow(CircuitOpen::class);
 
         return 'recovered';
@@ -234,15 +237,15 @@ test('circuit recovery admits one probe and reopens or recovers with expiring ba
     } catch (RuntimeException) {
     }
     $clock->advance('+6 seconds');
-    expect(fn() => $scope->run($envelope, static fn() => throw new DomainException('bad probe')))
+    expect(fn(): mixed => $scope->run($envelope, static fn() => throw new DomainException('bad probe')))
         ->toThrow(DomainException::class);
-    expect(fn() => $scope->run($envelope, static fn(): null => null))
+    expect(fn(): mixed => $scope->run($envelope, static fn(): null => null))
         ->toThrow(CircuitOpen::class);
 
     $clock->advance('+6 seconds');
     $probeKey = PolicyKey::storage('circuit', 'provider:expiring').'.probe';
     expect($locks->acquire($probeKey, 0, 10))->not->toBeNull()
-        ->and(fn() => $scope->run($envelope, static fn(): null => null))
+        ->and(fn(): mixed => $scope->run($envelope, static fn(): null => null))
         ->toThrow(CircuitOpen::class);
     $clock->advance('+11 seconds');
     expect($scope->run($envelope, static fn(): string => 'after-crash'))->toBe('after-crash');
@@ -260,7 +263,7 @@ test('circuit cleanup uncertainty is observable after success but never masks ha
         $clock,
         static fn(): string => 'success',
     );
-    expect(fn() => $success->run($envelope, static fn(): string => 'business-result'))
+    expect(fn(): mixed => $success->run($envelope, static fn(): string => 'business-result'))
         ->toThrow(CoordinationCleanupFailedAfterExecution::class);
 
     $failureLocks = new InMemoryLockProvider($clock);
@@ -272,7 +275,7 @@ test('circuit cleanup uncertainty is observable after success but never masks ha
         $clock,
         static fn(): string => 'failure',
     );
-    expect(fn() => $failure->run($envelope, static fn() => throw new DomainException('handler-primary')))
+    expect(fn(): mixed => $failure->run($envelope, static fn() => throw new DomainException('handler-primary')))
         ->toThrow(DomainException::class, 'handler-primary');
 });
 
@@ -286,7 +289,7 @@ test('overlap cleanup failure is non-retryable only after successful execution',
     );
     $envelope = new Envelope(new TestCommand('cleanup'));
 
-    expect(fn() => $scope->run($envelope, static fn(): string => 'done'))
+    expect(fn(): mixed => $scope->run($envelope, static fn(): string => 'done'))
         ->toThrow(CoordinationCleanupFailedAfterExecution::class);
 
     $primaryLocks = new InMemoryLockProvider();
@@ -296,7 +299,7 @@ test('overlap cleanup failure is non-retryable only after successful execution',
         $primaryLocks,
         static fn(): string => 'overlap-primary',
     );
-    expect(fn() => $primary->run($envelope, static fn() => throw new DomainException('handler-primary')))
+    expect(fn(): mixed => $primary->run($envelope, static fn() => throw new DomainException('handler-primary')))
         ->toThrow(DomainException::class, 'handler-primary');
 });
 
@@ -333,7 +336,7 @@ test('post-handler timeout and lease loss are explicitly non-retryable', functio
         [LeaseLost::class, false],
     ];
     foreach ($cases as [$type, $expected]) {
-        expect(in_array(NonRetryableFailure::class, class_implements($type), true))->toBe($expected);
+        expect(is_a($type, NonRetryableFailure::class, true))->toBe($expected);
     }
 });
 
@@ -341,7 +344,7 @@ test('deadline scope exposes cooperative cancellation without process signals', 
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $scope = new DeadlineExecutionScope(new DirectExecutionScope(), $clock, 1);
 
-    expect(fn() => $scope->run(
+    expect(fn(): mixed => $scope->run(
         new Envelope(new TestCommand('slow')),
         static function (TestCommand $message, Envelope $envelope) use ($clock): void {
             expect($message->value)->toBe('slow')
@@ -399,16 +402,16 @@ test('older circuit success cannot erase a newer open generation in the same sec
     $envelope = new Envelope(new TestCommand('generation-fence'));
 
     expect($scope->run($envelope, function () use ($scope, $envelope): string {
-        expect(fn() => $scope->run(
+        expect(fn(): mixed => $scope->run(
             $envelope,
             static fn() => throw new RuntimeException('newer failure'),
         ))->toThrow(RuntimeException::class, 'newer failure')
-            ->and(fn() => $scope->run($envelope, static fn(): string => 'blocked'))
+            ->and(fn(): mixed => $scope->run($envelope, static fn(): string => 'blocked'))
             ->toThrow(CircuitOpen::class);
 
         return 'older success';
     }))->toBe('older success')
-        ->and(fn() => $scope->run($envelope, static fn(): string => 'must remain open'))
+        ->and(fn(): mixed => $scope->run($envelope, static fn(): string => 'must remain open'))
         ->toThrow(CircuitOpen::class);
 });
 
@@ -426,14 +429,14 @@ test('expired circuit recovery probe cannot close its open generation', function
     );
     $envelope = new Envelope(new TestCommand('expired-probe'));
 
-    expect(fn() => $scope->run(
+    expect(fn(): mixed => $scope->run(
         $envelope,
         static fn() => throw new RuntimeException('open circuit'),
     ))->toThrow(RuntimeException::class, 'open circuit');
 
     $clock->advance('+3 seconds');
 
-    expect(fn() => $scope->run($envelope, static function () use ($clock): string {
+    expect(fn(): mixed => $scope->run($envelope, static function () use ($clock): string {
         $clock->advance('+4 seconds');
 
         return 'business succeeded';

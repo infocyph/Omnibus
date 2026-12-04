@@ -85,7 +85,16 @@ function omnibusServiceDatabase(string $driver): ?array
     return $config;
 }
 
-/** @param array<string, mixed> $config */
+/**
+ * @param array<string, mixed> $config
+ * @throws LogicException
+ * @throws \InvalidArgumentException
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException
+ * @throws \Infocyph\DBLayer\Exceptions\QueryException
+ * @throws \Infocyph\Runwire\Exception\CancelledException
+ * @throws Throwable
+ */
 function omnibusEnsureMssqlDatabase(array $config): void
 {
     $database = $config['database'] ?? null;
