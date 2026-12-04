@@ -69,7 +69,8 @@ UPDATE SKIP LOCKED``. SQL Server uses ``TOP`` with ``UPDLOCK``, ``READPAST``,
 and ``ROWLOCK`` hints. SQLite uses short DBLayer-owned transactions with
 retryable lock-contention handling; Omnibus does not issue unmanaged PDO
 transaction commands or expose driver-specific transaction knobs. A
-reservation receipt contains both row ID and token; acknowledge, reject, and
+reservation receipt contains both row ID and token (at most 512 bytes each,
+with an encoded receipt limit of 1024 bytes); acknowledge, reject, and
 release are conditional on the current token. An expired stale worker cannot
 settle a newer reservation.
 

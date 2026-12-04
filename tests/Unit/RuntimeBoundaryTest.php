@@ -80,3 +80,20 @@ test('timestamp conversion preserves exact integer microseconds', function (): v
     $overflow = new DateTimeImmutable('@' . intdiv(PHP_INT_MAX, 1_000_000) . '.999999');
     expect(fn() => Time::fromDate($overflow))->toThrow(InvalidArgumentException::class);
 });
+
+test('receipt encoding and decoding enforce the same component and wire bounds', function (): void {
+    $id = str_repeat('i', 512);
+    $token = str_repeat('t', 249);
+    $receipt = ReservationReceipt::encode($id, $token);
+
+    expect(strlen($receipt))->toBe(1_024)
+        ->and(ReservationReceipt::decode($receipt))->toBe([$id, $token])
+        ->and(fn() => ReservationReceipt::encode($id, $token . 't'))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn() => ReservationReceipt::encode(str_repeat('i', 512), str_repeat('t', 512)))
+        ->toThrow(InvalidArgumentException::class);
+
+    $oversizedComponent = rtrim(strtr(base64_encode(json_encode([str_repeat('i', 513), 'token'], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+    expect(fn() => ReservationReceipt::decode($oversizedComponent))
+        ->toThrow(\Infocyph\Omnibus\Transport\InvalidReservation::class);
+});

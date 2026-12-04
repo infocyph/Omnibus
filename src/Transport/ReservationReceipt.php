@@ -35,8 +35,10 @@ final class ReservationReceipt
             || count($parts) !== 2
             || !is_string($parts[0])
             || $parts[0] === ''
+            || strlen($parts[0]) > 512
             || !is_string($parts[1])
             || $parts[1] === ''
+            || strlen($parts[1]) > 512
         ) {
             throw new InvalidReservation('Malformed reservation receipt.');
         }
@@ -61,9 +63,14 @@ final class ReservationReceipt
             );
         }
 
-        return rtrim(
+        $receipt = rtrim(
             strtr(base64_encode(json_encode([$id, $token], JSON_THROW_ON_ERROR)), '+/', '-_'),
             '=',
         );
+        if (strlen($receipt) > 1_024) {
+            throw new \InvalidArgumentException('Encoded receipt must not exceed 1024 bytes.');
+        }
+
+        return $receipt;
     }
 }
