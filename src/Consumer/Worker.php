@@ -34,11 +34,24 @@ final class Worker
         $this->stopRequested = true;
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
+     * @throws \RuntimeException When required signal/process support is unavailable.
+     */
     public function run(): void
     {
         $this->runLoop(null, true);
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
+     */
     public function runManaged(WorkerLifecycle $lifecycle): void
     {
         $this->runLoop($lifecycle, false);
@@ -49,6 +62,11 @@ final class Worker
         return $this->runwire;
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     public function withRunwire(
         RuntimeContext $runtime,
         callable $callback,
@@ -58,6 +76,9 @@ final class Worker
         return $this->runwire->withRunwire($runtime, $callback, $request, $scope);
     }
 
+    /**
+     * @throws \RuntimeException When required signal/process support is unavailable.
+     */
     private function assertSignalSupport(): void
     {
         foreach (['pcntl_async_signals', 'pcntl_signal', 'pcntl_signal_get_handler'] as $function) {
@@ -90,6 +111,9 @@ final class Worker
         }
     }
 
+    /**
+     * @throws \Random\RandomException When the secure jitter source fails.
+     */
     private function jittered(float $seconds): float
     {
         $ratio = $this->options->idleJitterRatio;
@@ -103,6 +127,9 @@ final class Worker
         return max(0.0, $seconds - $spread + (2.0 * $spread * $random));
     }
 
+    /**
+     * @throws \RuntimeException When required signal/process support is unavailable.
+     */
     private function registerSignals(): void
     {
         if (!$this->options->handleSignals) {
@@ -136,6 +163,13 @@ final class Worker
         }
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
+     * @throws \RuntimeException When required signal/process support is unavailable.
+     */
     private function runLoop(?WorkerLifecycle $managedLifecycle, bool $manageSignals): void
     {
         if ($manageSignals) {
