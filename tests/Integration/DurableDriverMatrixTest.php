@@ -2,8 +2,14 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
+use Infocyph\DBLayer\Events\DatabaseEvents\QueryExecuting;
+use Infocyph\DBLayer\Events\Events;
+use Infocyph\DBLayer\Exceptions\TransactionException;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
@@ -18,11 +24,17 @@ use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
-use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowCoordinator;
 use Infocyph\Omnibus\Workflow\WorkflowExecutionScope;
+use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
+use Infocyph\Omnibus\Workflow\WorkflowState;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use JsonException;
+use LogicException;
+use PDO;
+use RuntimeException;
+use Throwable;
 
 /** @return array<string, mixed>|null */
 function omnibusServiceDatabase(string $driver): ?array
@@ -223,7 +235,7 @@ if ($omnibusServiceDrivers !== []) {
                 $duplicateWorkflowId,
                 [$duplicateEnvelope, $duplicateEnvelope],
                 'work',
-            ))->toThrow(\Infocyph\DBLayer\Exceptions\TransactionException::class)
+            ))->toThrow(TransactionException::class)
                 ->and($workflows->find($duplicateWorkflowId))->toBeNull()
                 ->and($workflows->findItemByMessageId('matrix-duplicate-message'))->toBeNull();
 
@@ -332,7 +344,7 @@ if (is_string($replicaDatabase) && $replicaDatabase !== '' && $omnibusReplicaDri
                 throw new RuntimeException('Invalid writer-affinity transaction result.');
             }
             [$state, $failure] = $result;
-            if (!$state instanceof \Infocyph\Omnibus\Workflow\WorkflowState) {
+            if (!$state instanceof WorkflowState) {
                 throw new RuntimeException('Expected durable workflow state from writer.');
             }
             expect($state->status)->toBe(WorkflowStatus::Completed)
@@ -482,7 +494,7 @@ test('concurrent first failure inserts preserve the newest generation and retry 
     $interleaved = false;
     $claim = null;
     $listenerFailure = null;
-    $listener = static function (\Infocyph\DBLayer\Events\DatabaseEvents\QueryExecuting $event) use (
+    $listener = static function (QueryExecuting $event) use (
         $first, $storeB, $failure, $firstIsNewer, &$interleaved, &$claim, &$listenerFailure,
     ): void {
         if ($event->connection !== $first || $interleaved
@@ -504,7 +516,7 @@ test('concurrent first failure inserts preserve the newest generation and retry 
         foreach (QueueSchema::statements($driver, ...$tables) as $statement) {
             $first->statement($statement);
         }
-        \Infocyph\DBLayer\Events\Events::listen('db.query.executing', $listener);
+        Events::listen('db.query.executing', $listener);
         $storeA->add($failure($firstIsNewer ? 2 : 1));
         if ($listenerFailure !== null) {
             throw $listenerFailure;
@@ -521,7 +533,7 @@ test('concurrent first failure inserts preserve the newest generation and retry 
             expect($storeA->claimRetry('concurrent-first-failure')->failure->attempt)->toBe($orderByTime ? 1 : 2);
         }
     } finally {
-        \Infocyph\DBLayer\Events\Events::forget('db.query.executing', $listener);
+        Events::forget('db.query.executing', $listener);
         foreach (array_reverse($tables) as $table) {
             $first->statement('DROP TABLE IF EXISTS ' . $table);
         }
