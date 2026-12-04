@@ -188,6 +188,15 @@ try {
     assertRejected($directory, static function (array &$document): void {
         $document['workloads'][3]['result']['latency_ms']['p95'] = -1;
     }, 'Invalid benchmark latency');
+    assertRejected($directory, static function (array &$document): void {
+        $document['environment']['fingerprint'] = [];
+    }, 'Incorrect runner mode');
+    assertRejected($directory, static function (array &$document): void {
+        $document['workloads'][3]['result']['cpu'] = 'invalid';
+    }, 'Missing Linux process-tree CPU/RSS measurements');
+    assertRejected($directory, static function (array &$document): void {
+        $document['workloads'][3]['result']['latency_ms'] = ['p50' => 0, 'p95' => 0, 'p99' => 0];
+    }, 'Missing positive warm c4 latency');
     acceptanceFixtures($directory);
     setAcceptanceRpm($directory, 'candidate-unbound', 270_000);
     $failed = validateAcceptance($directory);

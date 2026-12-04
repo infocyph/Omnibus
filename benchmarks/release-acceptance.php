@@ -22,6 +22,16 @@ function benchmarkCv(array $numbers): float
     return sqrt($variance / count($numbers)) / $mean;
 }
 
+/** @throws RuntimeException */
+function benchmarkNumber(mixed $value, string $message): float
+{
+    if (!is_numeric($value) || !is_finite((float) $value)) {
+        throw new RuntimeException($message);
+    }
+
+    return (float) $value;
+}
+
 $directory = $argv[1] ?? '';
 $mode = $argv[2] ?? 'dedicated';
 if (!in_array($mode, ['dedicated', 'hosted'], true)) {
@@ -31,10 +41,19 @@ if (!is_dir($directory)) {
     throw new InvalidArgumentException('Expected directory containing matched benchmark trial JSON.');
 }
 $results = [];
+$workloadSummaries = [];
 $fingerprint = null;
 $runnerEnvironment = null;
 $revisions = [];
 $failures = [];
+$requiredWorkloads = [
+    'request_host_cold' => [1, 1],
+    'request_host_warm_c1' => [1, 1_000],
+    'request_host_warm_c2' => [2, 2_000],
+    'request_host_warm_c4' => [4, 4_000],
+    'request_host_expected_failure' => [1, 1_000],
+    'durable_delivery' => [2, 2_000],
+];
 foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-only', 'candidate-bound'] as $variant) {
     $files = glob($directory . '/' . $variant . '-*.json');
     if (!is_array($files) || count($files) !== 7) {
@@ -43,39 +62,45 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
     $trials = [];
     $workloadSamples = [];
     foreach ($files as $file) {
-        $document = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
-        $env = $document['environment'] ?? [];
+        $json = file_get_contents($file);
+        if ($json === false) {
+            throw new RuntimeException('Cannot read benchmark evidence: ' . $file);
+        }
+        $document = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($document)) {
+            throw new RuntimeException('Malformed benchmark evidence: ' . $file);
+        }
+        $env = $document['environment'] ?? null;
         $expectedStable = $mode === 'dedicated';
         $expectedRunner = $mode === 'hosted' ? 'github-hosted' : 'self-hosted';
-        if (($env['stable'] ?? null) !== $expectedStable
+        if (!is_array($env)
+            || ($env['stable'] ?? null) !== $expectedStable
             || ($env['runner_environment'] ?? null) !== $expectedRunner
             || ($env['release'] ?? '') !== $variant
             || ($env['http_server_workers'] ?? null) !== 4
             || !is_string($env['source_revision'] ?? null)
-            || $env['source_revision'] === 'unlabeled') {
+            || $env['source_revision'] === ''
+            || $env['source_revision'] === 'unlabeled'
+            || !is_string($env['fingerprint'] ?? null)
+            || $env['fingerprint'] === '') {
             throw new RuntimeException('Incorrect runner mode, unlabelled source, or host trial: ' . $file);
         }
-        $runnerEnvironment = $env['runner_environment'];
+        $runnerEnvironment = $expectedRunner;
         if ($fingerprint !== null && $fingerprint !== $env['fingerprint']) {
             throw new RuntimeException('Benchmark environment fingerprint changed between trials.');
         }
         $fingerprint = $env['fingerprint'];
         $revisions[$variant][$env['source_revision']] = true;
-        $requiredWorkloads = [
-            'request_host_cold' => [1, 1],
-            'request_host_warm_c1' => [1, 1_000],
-            'request_host_warm_c2' => [2, 2_000],
-            'request_host_warm_c4' => [4, 4_000],
-            'request_host_expected_failure' => [1, 1_000],
-            'durable_delivery' => [2, 2_000],
-        ];
         $workloads = $document['workloads'] ?? null;
         if (!is_array($workloads) || count($workloads) !== count($requiredWorkloads)) {
             throw new RuntimeException('Missing or unexpected benchmark workload: ' . $file);
         }
         $seen = [];
         foreach ($workloads as $entry) {
-            $name = is_array($entry) ? ($entry['name'] ?? null) : null;
+            if (!is_array($entry)) {
+                throw new RuntimeException('Unknown or duplicate benchmark workload: ' . $file);
+            }
+            $name = $entry['name'] ?? null;
             if (!is_string($name) || !isset($requiredWorkloads[$name]) || isset($seen[$name])) {
                 throw new RuntimeException('Unknown or duplicate benchmark workload: ' . $file);
             }
@@ -83,108 +108,129 @@ foreach (['baseline', 'dependency-only', 'candidate-unbound', 'candidate-host-on
             $result = $entry['result'] ?? null;
             [$concurrency, $minimum] = $requiredWorkloads[$name];
             if (!is_array($result) || ($entry['concurrency'] ?? null) !== $concurrency
-                || !is_int($result['attempted_operations'] ?? null)
-                || $result['attempted_operations'] < $minimum
-                || ($result['successful_operations'] ?? null) !== $result['attempted_operations']
+                || !is_int($attempted = $result['attempted_operations'] ?? null)
+                || $attempted < $minimum
+                || ($result['successful_operations'] ?? null) !== $attempted
                 || ($result['failed_operations'] ?? null) !== 0
-                || ($result['timeouts'] ?? null) !== 0
-                || !is_numeric($result['successful_rpm'] ?? null)
-                || !is_finite((float) $result['successful_rpm'])
-                || (float) $result['successful_rpm'] <= 0.0) {
+                || ($result['timeouts'] ?? null) !== 0) {
                 throw new RuntimeException('Benchmark workload correctness or depth failed: ' . $name);
             }
-            $latencies = $result['latency_ms'] ?? [];
+            $rpm = benchmarkNumber(
+                $result['successful_rpm'] ?? null,
+                'Benchmark workload correctness or depth failed: ' . $name,
+            );
+            if ($rpm <= 0.0) {
+                throw new RuntimeException('Benchmark workload correctness or depth failed: ' . $name);
+            }
+            $latencies = $result['latency_ms'] ?? null;
             if (!is_array($latencies)) {
                 throw new RuntimeException('Missing benchmark latencies: ' . $name);
             }
-            foreach (['p50', 'p95', 'p99'] as $percentile) {
-                if (!is_numeric($latencies[$percentile] ?? null)
-                    || !is_finite((float) $latencies[$percentile])
-                    || (float) $latencies[$percentile] < 0.0) {
-                    throw new RuntimeException('Invalid benchmark latency: ' . $name);
-                }
+            $latencyError = 'Invalid benchmark latency: ' . $name;
+            $p50 = benchmarkNumber($latencies['p50'] ?? null, $latencyError);
+            $p95 = benchmarkNumber($latencies['p95'] ?? null, $latencyError);
+            $p99 = benchmarkNumber($latencies['p99'] ?? null, $latencyError);
+            if ($p50 < 0.0 || $p95 < 0.0 || $p99 < 0.0) {
+                throw new RuntimeException($latencyError);
             }
-            if ($latencies['p50'] > $latencies['p95'] || $latencies['p95'] > $latencies['p99']) {
+            if ($p50 > $p95 || $p95 > $p99) {
                 throw new RuntimeException('Out-of-order benchmark latency percentiles: ' . $name);
             }
+            $metadata = $entry['metadata'] ?? null;
             if ($name === 'request_host_expected_failure'
-                && (($entry['metadata']['expected_http_status'] ?? null) !== 503
-                    || ($entry['metadata']['validated_output'] ?? null) !== true)) {
+                && (!is_array($metadata)
+                    || ($metadata['expected_http_status'] ?? null) !== 503
+                    || ($metadata['validated_output'] ?? null) !== true)) {
                 throw new RuntimeException('Expected-failure HTTP response was not validated.');
             }
             if ($name === 'durable_delivery'
-                && (($entry['metadata']['queue_depth_after'] ?? null) !== 0
-                    || ($entry['metadata']['connections'] ?? null) !== 2)) {
+                && (!is_array($metadata)
+                    || ($metadata['queue_depth_after'] ?? null) !== 0
+                    || ($metadata['connections'] ?? null) !== 2)) {
                 throw new RuntimeException('Durable queue did not drain on the expected connections.');
             }
             $workloadSamples[$name][] = [
-                'rpm' => (float) $result['successful_rpm'],
-                'p50' => (float) $latencies['p50'],
-                'p95' => (float) $latencies['p95'],
-                'p99' => (float) $latencies['p99'],
+                'rpm' => $rpm,
+                'p50' => $p50,
+                'p95' => $p95,
+                'p99' => $p99,
+            ];
+            if ($name !== 'request_host_warm_c4') {
+                continue;
+            }
+
+            if ($attempted < 4_000 || !is_array($metadata)
+                || !is_int($metadata['host_processes_peak'] ?? null)
+                || $metadata['host_processes_peak'] < 5) {
+                throw new RuntimeException('Correct responses, throughput depth or live workers missing.');
+            }
+            $windowError = 'Hosted warm c4 measurement window must be at least three seconds: ' . $file;
+            $window = benchmarkNumber($entry['duration_seconds'] ?? ($mode === 'hosted' ? null : 0.0), $windowError);
+            if ($window < 0.0 || ($mode === 'hosted' && $window < 3.0)) {
+                throw new RuntimeException($windowError);
+            }
+            $resourceError = 'Missing Linux process-tree CPU/RSS measurements.';
+            $cpuMetrics = $result['cpu'] ?? null;
+            $memory = $result['memory'] ?? null;
+            if (!is_array($cpuMetrics) || !is_array($memory)) {
+                throw new RuntimeException($resourceError);
+            }
+            $cpu = benchmarkNumber($cpuMetrics['seconds_per_successful_operation'] ?? null, $resourceError);
+            $rss = benchmarkNumber($memory['growth_mb'] ?? null, $resourceError);
+            $rssPeak = benchmarkNumber($memory['peak_mb'] ?? null, $resourceError);
+            if ($cpu <= 0.0 || $rssPeak <= 0.0 || $p95 <= 0.0 || $p99 <= 0.0) {
+                throw new RuntimeException('Missing positive warm c4 latency or Linux process-tree CPU/RSS measurements.');
+            }
+            $rssGrowth = max(0.0, $rss) * 10_000 / $attempted;
+            if ($rssGrowth > 4.0) {
+                $failures[] = sprintf('%s grew %.3f MiB RSS per 10k correct requests', $variant, $rssGrowth);
+            }
+            $trials[] = [
+                'rpm' => $rpm,
+                'window_seconds' => $window,
+                'p95' => $p95,
+                'p99' => $p99,
+                'cpu' => $cpu,
+                'rss_peak' => $rssPeak,
+                'rss_growth_10k' => $rssGrowth,
             ];
         }
-        $matching = array_values(array_filter(
-            $document['workloads'] ?? [],
-            static fn(array $work): bool => ($work['name'] ?? '') === 'request_host_warm_c4',
-        ));
-        if (count($matching) !== 1) {
+        if (!isset($seen['request_host_warm_c4'])) {
             throw new RuntimeException('Exactly one warm c4 HTTP workload is required.');
         }
-        $work = $matching[0];
-        $r = $work['result'];
-        $attempted = $r['attempted_operations'];
-        if ($attempted < 4_000 || $r['successful_operations'] !== $attempted
-            || $r['failed_operations'] !== 0 || $r['timeouts'] !== 0
-            || ($work['metadata']['host_processes_peak'] ?? 0) < 5) {
-            throw new RuntimeException('Correct responses, throughput depth or live workers missing.');
-        }
-        if ($mode === 'hosted' && (!is_numeric($work['duration_seconds'] ?? null)
-            || (float) $work['duration_seconds'] < 3.0)) {
-            throw new RuntimeException('Hosted warm c4 measurement window must be at least three seconds: ' . $file);
-        }
-        $cpu = $r['cpu']['seconds_per_successful_operation'] ?? null;
-        $rss = $r['memory']['growth_mb'] ?? null;
-        if (!is_numeric($cpu) || $cpu <= 0 || !is_numeric($rss)
-            || !is_numeric($r['memory']['peak_mb'] ?? null) || $r['memory']['peak_mb'] <= 0) {
-            throw new RuntimeException('Missing Linux process-tree CPU/RSS measurements.');
-        }
-        $rssGrowth = max(0, (float) $rss) * 10_000 / $attempted;
-        if ($rssGrowth > 4) {
-            $failures[] = sprintf('%s grew %.3f MiB RSS per 10k correct requests', $variant, $rssGrowth);
-        }
-        $trials[] = [
-            'rpm' => (float) $r['successful_rpm'],
-            'window_seconds' => (float) ($work['duration_seconds'] ?? 0.0),
-            'p95' => (float) $r['latency_ms']['p95'],
-            'p99' => (float) $r['latency_ms']['p99'],
-            'cpu' => (float) $cpu,
-            'rss_peak' => (float) $r['memory']['peak_mb'],
-            'rss_growth_10k' => $rssGrowth,
-        ];
     }
-    if (count($revisions[$variant]) !== 1) {
+    if (count($revisions[$variant] ?? []) !== 1) {
         throw new RuntimeException('Multiple source revisions in one trial variant.');
+    }
+    if (count($trials) !== 7) {
+        throw new RuntimeException('Missing warm c4 benchmark trials: ' . $variant);
     }
     foreach ($workloadSamples as $name => $samples) {
         if (count($samples) !== 7) {
             throw new RuntimeException('Missing workload trials: ' . $name);
         }
-        foreach (array_keys($samples[0]) as $metric) {
-            $workloadSummaries[$variant][$name][$metric] = benchmarkMedian(array_column($samples, $metric));
-        }
+        $workloadSummaries[$variant][$name] = [
+            'rpm' => benchmarkMedian(array_column($samples, 'rpm')),
+            'p50' => benchmarkMedian(array_column($samples, 'p50')),
+            'p95' => benchmarkMedian(array_column($samples, 'p95')),
+            'p99' => benchmarkMedian(array_column($samples, 'p99')),
+        ];
     }
-    $measurements = [];
-    foreach (array_keys($trials[0]) as $metric) {
-        $measurements[$metric] = benchmarkMedian(array_column($trials, $metric));
-    }
-    $cv = benchmarkCv(array_column($trials, 'rpm'));
+    $rpmSamples = array_column($trials, 'rpm');
+    $cv = benchmarkCv($rpmSamples);
     if ($cv > 0.02) {
         $failures[] = sprintf('%s RPM CV %.2f%% exceeds matched-trial 2%%', $variant, $cv * 100);
     }
-    $results[$variant] = $measurements + [
+    $results[$variant] = [
+        'rpm' => benchmarkMedian($rpmSamples),
+        'window_seconds' => benchmarkMedian(array_column($trials, 'window_seconds')),
+        'p95' => benchmarkMedian(array_column($trials, 'p95')),
+        'p99' => benchmarkMedian(array_column($trials, 'p99')),
+        'cpu' => benchmarkMedian(array_column($trials, 'cpu')),
+        'rss_peak' => benchmarkMedian(array_column($trials, 'rss_peak')),
+        'rss_growth_10k' => benchmarkMedian(array_column($trials, 'rss_growth_10k')),
         'rpm_cv_percent' => $cv * 100,
-        'trial_rpm' => array_column($trials, 'rpm'),
+        'trial_rpm' => $rpmSamples,
         'trial_windows_seconds' => array_column($trials, 'window_seconds'),
     ];
 }
