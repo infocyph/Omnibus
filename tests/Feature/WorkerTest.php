@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
+use DomainException;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\Worker;
 use Infocyph\Omnibus\Consumer\WorkerOptions;
@@ -16,6 +20,9 @@ use Infocyph\Omnibus\Tests\Fixtures\RecordingHandlerMiddleware;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use InvalidArgumentException;
+use LogicException;
+use RuntimeException;
 
 test('worker respects message bounds without prefetch overshoot', function (): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
