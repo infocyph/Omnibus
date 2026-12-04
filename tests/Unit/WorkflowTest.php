@@ -257,6 +257,10 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
 
         public function __construct(private readonly InMemoryTransport $inner) {}
 
+        /**
+         * @throws \RuntimeException
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
         #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
@@ -268,30 +272,49 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
             $this->inner->acknowledge($reservation);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         * @throws \LogicException
+         */
         #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable
         {
             return $this->inner->receive($queue, $limit, $visibilitySeconds);
         }
 
+        /**
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
         #[\Override]
         public function reject(Reservation $reservation): void
         {
             $this->inner->reject($reservation);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
         #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void
         {
             $this->inner->release($reservation, $delaySeconds);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             return $this->inner->send($envelope, $queue);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         */
         #[\Override]
         public function size(string $queue): int
         {
@@ -474,6 +497,10 @@ test('partial dispatch failures expose the durable workflow and release every un
 
         public function __construct(private readonly int $failureAt) {}
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \RuntimeException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -513,6 +540,9 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $store = new InMemoryWorkflowStore($clock);
     $sender = new class() implements Sender {
+        /**
+         * @throws \RuntimeException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -538,6 +568,9 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
 test('claim cleanup failure never replaces the primary sender exception', function (): void {
     $store = new FailingClaimReleaseWorkflowStore(new InMemoryWorkflowStore());
     $sender = new class() implements Sender {
+        /**
+         * @throws \DomainException
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -571,17 +604,40 @@ test('a next-chain dispatch failure is reported after the current item remains d
 
         public function __construct(private readonly InMemoryTransport $inner) {}
 
+        /**
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
         #[\Override]
         public function acknowledge(Reservation $reservation): void { $this->inner->acknowledge($reservation); }
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         * @throws \LogicException
+         */
         #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable { return $this->inner->receive($queue, $limit, $visibilitySeconds); }
+        /**
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
         #[\Override]
         public function reject(Reservation $reservation): void { $this->inner->reject($reservation); }
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
         #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void { $this->inner->release($reservation, $delaySeconds); }
+        /**
+         * @throws \InvalidArgumentException
+         */
         #[\Override]
         public function size(string $queue): int { return $this->inner->size($queue); }
 
+        /**
+         * @throws \RuntimeException
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         */
         #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
@@ -662,9 +718,9 @@ test('conflicting and repeated workflow stamps are rejected before business exec
     $innerFailures = new InMemoryFailureStore();
     $guardedFailures = new WorkflowFailureStore($innerFailures, $coordinator);
 
-    expect(fn() => $scope->run($conflicting, $handler))
+    expect(fn(): mixed => $scope->run($conflicting, $handler))
         ->toThrow(WorkflowInconsistentDelivery::class)
-        ->and(fn() => $scope->run($repeated, $handler))
+        ->and(fn(): mixed => $scope->run($repeated, $handler))
         ->toThrow(WorkflowInconsistentDelivery::class)
         ->and(fn() => $coordinator->fail($conflicting))
         ->toThrow(WorkflowInconsistentDelivery::class)
@@ -715,7 +771,7 @@ test('in-memory workflows reject duplicate message identities atomically', funct
 
     expect($first)->toBeInstanceOf(MessageIdStamp::class)
         ->and($second)->toBeInstanceOf(MessageIdStamp::class)
-        ->and($first?->id)->not->toBe($second?->id);
+        ->and($first->id)->not->toBe($second->id);
 });
 
 

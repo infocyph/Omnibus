@@ -53,7 +53,13 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
-/** @return array{Connection, DBLayerTransport, DBLayerFailureStore, FrozenClock, JsonEnvelopeSerializer} */
+/**
+ * @return array{Connection, DBLayerTransport, DBLayerFailureStore, FrozenClock, JsonEnvelopeSerializer}
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException
+ * @throws \InvalidArgumentException
+ * @throws \Throwable
+ */
 function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null): array
 {
     $configuration = [
@@ -103,6 +109,10 @@ function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null
  * @param array<string, mixed> $configuration
  * @param callable():T $operation
  * @return T
+ * @throws \RuntimeException
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \InvalidArgumentException
+ * @throws \Throwable
  */
 function omnibusWithSqliteWriteLock(array $configuration, callable $operation, int $holdMicroseconds): mixed
 {
@@ -140,9 +150,6 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
     } finally {
         $status = 0;
         $reaped = pcntl_waitpid($pid, $status);
-        if (!is_int($status)) {
-            throw new RuntimeException('Child wait returned an invalid status.');
-        }
         if (is_file($ready)) {
             unlink($ready);
         }
@@ -154,6 +161,7 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
 
 /**
  * @return array{total:int,committed:int,rolled_back:int,deadlocks:int}
+ * @throws \RuntimeException
  */
 function omnibusTransactionCounts(Connection $connection): array
 {
@@ -163,13 +171,16 @@ function omnibusTransactionCounts(Connection $connection): array
     }
 
     return [
-        'total' => $stats['total'],
-        'committed' => $stats['committed'],
-        'rolled_back' => $stats['rolled_back'],
-        'deadlocks' => $stats['deadlocks'],
+        'total' => $stats['total'] ?? throw new RuntimeException('Missing transaction statistic: total.'),
+        'committed' => $stats['committed'] ?? throw new RuntimeException('Missing transaction statistic: committed.'),
+        'rolled_back' => $stats['rolled_back'] ?? throw new RuntimeException('Missing transaction statistic: rolled_back.'),
+        'deadlocks' => $stats['deadlocks'] ?? throw new RuntimeException('Missing transaction statistic: deadlocks.'),
     ];
 }
 
+/**
+ * @throws \RuntimeException
+ */
 function omnibusTerminateSqliteLockHolder(int $signal): never
 {
     pcntl_sigprocmask(SIG_UNBLOCK, [$signal]);
