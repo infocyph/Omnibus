@@ -219,7 +219,7 @@ or production capacity. Investigate failed trials and rerun an unchanged
 revision before attributing noisy results to source or changing any budget.
 
 Historical PR #19 implementation checkpoint
------------------------------------------
+-------------------------------------------
 
 PR #19 head ``097c3ffed2fdd60926267d0955996bd541a2112e`` passed
 `Security & Standards run 41430427867
