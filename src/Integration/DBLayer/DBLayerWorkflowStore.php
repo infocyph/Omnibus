@@ -290,7 +290,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
     public function findItemByMessageId(string $messageId): ?WorkflowItem
     {
         $rows = $this->writerSelect(
-            "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} WHERE message_id = ?",
+            "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} WHERE message_id = ?",
             [$messageId],
         );
 
@@ -656,12 +656,21 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
      */
     private function hydrateItem(array $row): WorkflowItem
     {
+        $envelope = $this->serializer->decode(StoredPayload::decode(self::string($row, 'payload')));
+        $messageId = $envelope->last(MessageIdStamp::class);
+        if ($messageId === null || $messageId->id !== self::string($row, 'message_id')) {
+            throw new \UnexpectedValueException('Stored workflow message identity does not match its payload.');
+        }
+        if ($envelope->last(BatchStamp::class) === null && $envelope->last(ChainStamp::class) === null) {
+            throw new \UnexpectedValueException('Stored workflow payload has no workflow identity.');
+        }
+
         return new WorkflowItem(
             self::string($row, 'workflow_id'),
             self::string($row, 'item_id'),
             self::int($row, 'item_index'),
             self::string($row, 'queue_name'),
-            $this->serializer->decode(StoredPayload::decode(self::string($row, 'payload'))),
+            $envelope,
         );
     }
 
@@ -759,11 +768,11 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
             ? " AND NOT EXISTS (SELECT 1 FROM {$this->items} AS earlier WHERE earlier.workflow_id = current_item.workflow_id AND earlier.item_index < current_item.item_index AND earlier.item_status <> 'succeeded')"
             : '';
         $sql = match ($connection->getDriverName()) {
-            'mysql' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
-            'mariadb' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
-            'pgsql' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
-            'sqlite' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit}",
-            'mssql' => "SELECT TOP ({$resolvedLimit}) workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WITH (UPDLOCK, READPAST, ROWLOCK) WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index",
+            'mysql' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
+            'mariadb' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
+            'pgsql' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
+            'sqlite' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit}",
+            'mssql' => "SELECT TOP ({$resolvedLimit}) workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WITH (UPDLOCK, READPAST, ROWLOCK) WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index",
             default => throw new \LogicException('Unsupported DBLayer workflow driver.'),
         };
 

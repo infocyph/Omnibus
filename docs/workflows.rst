@@ -6,7 +6,9 @@ Every durable workflow message needs an explicit serializer codec. Chains and
 batches contain between 1 and 1000 items; collection stops and throws when an
 iterable yields item 1001. The database store serializes and inserts at most
 100 items per chunk (or fewer under the effective bind budget), while all
-chunks and the workflow header remain in one transaction.
+chunks and the workflow header remain in one transaction. Durable claims and
+message-ID lookups reject a payload whose logical message ID differs from the
+persisted identity or lacks a workflow stamp; a failed claim rolls back.
 
 Item lifecycle
 --------------

@@ -926,3 +926,28 @@ test('DBLayer workflow creation rolls back earlier insert chunks after a later f
     expect($store->find($workflowId)?->total)->toBe(1)
         ->and($store->claimPending($workflowId))->toHaveCount(1);
 });
+
+test('DBLayer rejects mismatched stored workflow message identities before dispatch', function (): void {
+    [$connection, , , , $serializer] = omnibusDatabaseQueue();
+    $store = new DBLayerWorkflowStore($connection, $serializer);
+    $workflowId = 'identity-corruption';
+    $store->createBatch($workflowId, [
+        new Envelope(new TestCommand('work'), [new MessageIdStamp('original-message')]),
+    ], 'work');
+    $connection->update(
+        'UPDATE omnibus_workflow_items SET message_id = ? WHERE workflow_id = ?',
+        ['corrupt-message', $workflowId],
+    );
+
+    expect(fn() => $store->findItemByMessageId('corrupt-message'))
+        ->toThrow(\UnexpectedValueException::class)
+        ->and(fn() => $store->claimPending($workflowId))->toThrow(TransactionException::class);
+
+    $connection->update(
+        'UPDATE omnibus_workflow_items SET message_id = ? WHERE workflow_id = ?',
+        ['original-message', $workflowId],
+    );
+    $claims = $store->claimPending($workflowId);
+    expect($claims)->toHaveCount(1)
+        ->and($claims[0]->item->envelope->last(MessageIdStamp::class)?->id)->toBe('original-message');
+});
