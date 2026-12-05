@@ -138,6 +138,10 @@ poison reservations rather than being executed. Terminal failure records use
 the stable reservation identity, and receipts are limited to 4096 bytes. AMQP delayed
 delivery may require broker topology or a plugin. SQS FIFO deduplication,
 credentials, SDK retries, and client lifecycle remain adapter concerns.
+When a provider operation throws after an uncertain publication or settlement,
+Omnibus propagates the exception without replaying the operation or substituting
+a different settlement. A caller must reconcile the native outcome and use
+stable identities and idempotent effects before retrying.
 
 Operational recovery
 --------------------

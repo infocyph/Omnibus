@@ -17,7 +17,9 @@ use Infocyph\Omnibus\Integration\SQS\SqsTransport;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingBrokerBackend;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use Infocyph\Omnibus\Transport\Reservation;
 use InvalidArgumentException;
+use RuntimeException;
 use UnexpectedValueException;
 
 test('broker transport preserves native batch and settlement boundaries', function (): void {
@@ -100,4 +102,46 @@ test('broker delivery enforces the reservation receipt bound', function (): void
     expect(new BrokerDelivery(str_repeat('r', 4_096), 'id', '{}', 1))->toBeInstanceOf(BrokerDelivery::class)
         ->and(fn() => new BrokerDelivery(str_repeat('r', 4_097), 'id', '{}', 1))
         ->toThrow(InvalidArgumentException::class);
+});
+
+test('broker uncertainty propagates without automatic publication or settlement replay', function (string $operation): void {
+    $backend = $this->createMock(BrokerBackend::class);
+    $backend->method('capabilities')->willReturn(new BrokerCapabilities(true, true, false, 10));
+    $failure = new RuntimeException('Provider outcome is unknown.');
+    foreach (['send', 'acknowledge', 'release', 'reject'] as $method) {
+        if ($method === $operation) {
+            $backend->expects($this->once())->method($method)->willThrowException($failure);
+        } else {
+            $backend->expects($this->never())->method($method);
+        }
+    }
+    $transport = new BrokerTransport($backend, TestSerializer::make());
+    $envelope = new Envelope(new TestCommand('uncertain'), [new MessageIdStamp('stable-uncertain')]);
+    $reservation = Reservation::decoded('opaque-receipt', 'work', $envelope, 2, 'stable-uncertain');
+
+    try {
+        match ($operation) {
+            'send' => $transport->send($envelope, 'work'),
+            'acknowledge' => $transport->acknowledge($reservation),
+            'release' => $transport->release($reservation, 1.0),
+            'reject' => $transport->reject($reservation),
+            default => throw new InvalidArgumentException('Unknown operation.'),
+        };
+    } catch (RuntimeException $caught) {
+        expect($caught)->toBe($failure);
+
+        return;
+    }
+
+    throw new RuntimeException('Expected uncertain provider failure to propagate.');
+})->with(['send', 'acknowledge', 'release', 'reject']);
+
+test('unsupported delayed settlement leaves the provider receipt untouched', function (): void {
+    $backend = new RecordingBrokerBackend(new BrokerCapabilities(false, false, true, 1));
+    $transport = new SqsTransport($backend, TestSerializer::make());
+    $reservation = Reservation::decoded('receipt', 'work', new Envelope(new TestCommand('delay')), 1, 'stable-id');
+
+    expect(fn() => $transport->release($reservation, 1.0))->toThrow(UnsupportedBrokerCapability::class)
+        ->and($backend->settled)->toBe([])
+        ->and($backend->sent)->toBe([]);
 });
