@@ -35,13 +35,17 @@ Worker signal handling requires `ext-pcntl`; the standalone native and Runwire
 WorkerPool backends require the process capabilities they use.
 
 Database integrations support DBLayer 6.x from 6.2. CacheLayer coordination integrations
-support CacheLayer 4.x from 4.2. Runwire integration supports Runwire 4.x.
+support CacheLayer 4.x from 4.2. Runwire integration supports Runwire 4.x from 4.0.1.
 DBLayer owns database execution, driver behavior, effective bind limits,
 transaction retries, and after-commit callback lifecycle. Omnibus owns reservations, workflows,
 failure-state transitions, and delivery guarantees. Queue receive and workflow
 claim limits remain caller-facing maxima; the adapters may return fewer rows so
 one atomic reservation or claim stays within the active connection's bind
 budget.
+
+For upgrades from Omnibus 3.x, review the migration guide in the published
+[documentation](https://docs.infocyph.com/projects/Omnibus/), especially the
+Runwire 4 dependency floor and tightened identifier contracts.
 
 ## Features
 

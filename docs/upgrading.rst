@@ -1,29 +1,46 @@
 Upgrading
 =========
 
-Upcoming release (unreleased)
------------------------------
+4.0.0
+-----
 
-The candidate dependency floors are UID ``^6.0.2``, CacheLayer ``^4.2``,
+The supported dependency floors are UID ``^6.0.2``, CacheLayer ``^4.2``,
 DBLayer ``^6.2``, and Runwire ``^4.0.1``. Runwire integration now targets 4.x;
 applications using the optional integration should upgrade Runwire together
 with Omnibus. CacheLayer, DBLayer, and Runwire remain optional for consumers.
 
 .. code-block:: console
 
+   composer require infocyph/omnibus:^4.0
    composer require infocyph/uid:^6.0.2
    composer require infocyph/cachelayer:^4.2 infocyph/dblayer:^6.2 infocyph/runwire:^4.0.1
 
-Install only the optional packages used by the application. Public Omnibus
-entry points, host ownership, cancellation checks, and synchronous fallback
-are intended to remain unchanged; final compatibility and release qualification are pending.
+Install only the optional packages used by the application. The major release
+reflects the Runwire 4 integration floor and stricter input contracts. Core
+usage does not require Runwire. Do not use the Runwire-specific integration
+with an older Runwire generation. Frameworks that constrain Omnibus to 3.x or
+Runwire to an older major need a coordinated dependency upgrade before adopting
+4.0.0; the native candidate harness tests behavior through an explicit local
+package alias, not resolution of those downstream release constraints.
 The 3.0 notes below describe that release's historical dependency generation.
 
 Textual queue, message, workflow and routing identities and codec aliases must be well-formed
 UTF-8 without ASCII control characters; existing byte limits continue to
-apply. Opaque provider receipts are not text identities. Validate existing
-application-generated identifiers before cutover. Invalid JSON payload values
-are rejected before any object serialization hook is invoked.
+apply. Opaque provider receipts are not text identities; broker receipts are
+bounded at 4096 bytes and encoded database reservation receipts at 1024 bytes.
+Validate existing application-generated identifiers before cutover. Invalid
+callback-codec and broadcast JSON payload values are rejected before object
+serialization hooks execute. Reservation and payload identities must match;
+a missing message-ID stamp is reconstructed from the authoritative receipt
+identity. Known workflow deliveries awaiting publication reconciliation are
+left recoverable rather than treated as terminal handler failures. Host
+cancellation during decoding is propagated instead of recorded as poison data.
+
+The release retains the existing default durable schema and versioned JSON
+format. Stop old producers and workers, back up durable stores, reconcile
+in-flight reservations and retry/dispatch claims, validate stored identifiers
+and upgrade participants together. Verify recovery and rollback on a restored
+copy before production cutover.
 
 For atomic SQL outbox relays, construct the database transport with the exact
 active transaction connection and the application's registered serializer and
@@ -32,7 +49,7 @@ even when it targets the same database. A separate connection cannot join the
 application transaction implicitly. After-commit dispatch is an alternative
 for deferred publication, not an atomic or crash-safe outbox substitute.
 
-DBLayer 6.1.4 resets failed SQLite prepared statements before retry or rollback,
+The DBLayer statement-cleanup fix introduced in 6.1.4 resets failed SQLite prepared statements before retry or rollback,
 including when exception traces retain their arguments. This preserves fresh
 affected-row counts for stale-receipt rejection and prevents retry commits
 from retaining failed statements. Omnibus keeps that cleanup in DBLayer's

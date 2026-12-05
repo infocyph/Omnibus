@@ -3,7 +3,8 @@ Omnibus documentation
 
 Omnibus is a framework-agnostic event bus and reliable message queue for PHP
 8.4 and newer. It can be required and operated directly in any application; no
-framework or command package is needed.
+framework or command package is needed. Optional integrations target DBLayer
+6.2+, CacheLayer 4.2+ and Runwire 4.0.1+ within their supported major versions.
 
 The same explicit message lifecycle covers synchronous commands, PSR-14 events,
 queued listeners, delayed work, durable consumers, workflows, scheduling

@@ -173,7 +173,7 @@ microbenchmark improvement.
 Release performance comparison
 ------------------------------
 
-For 3.1, the matched workflow compares the released 3.0.2 baseline, the same
+The matched workflow compares the released 3.0.2 baseline, the same
 source with the new dependency floors, and unbound, host-context-only and
 Runwire-bound candidate variants. Artifacts use version-independent
 ``baseline``, ``dependency-only`` and ``candidate-*`` labels and retain source
@@ -218,8 +218,8 @@ component timings nor hosted acceptance establish dedicated-machine stability
 or production capacity. Investigate failed trials and rerun an unchanged
 revision before attributing noisy results to source or changing any budget.
 
-Verified 3.1 implementation checkpoint
---------------------------------------
+Historical PR #19 implementation checkpoint
+-----------------------------------------
 
 PR #19 head ``097c3ffed2fdd60926267d0955996bd541a2112e`` passed
 `Security & Standards run 41430427867
@@ -243,3 +243,17 @@ skipped. Runtime publication was not part of these PR checks.
 These results validate that implementation checkpoint. Any later cleanup or
 release commit requires its own hosted workflows before tagging; merge, tags
 and publication remain maintainer-owned.
+
+Production-remediation checkpoint
+---------------------------------
+
+PR #21 audited source revision ``9fbda87fb7dedee15ba50f1546344c6b69540ccf``
+passed `Security & Standards <https://github.com/infocyph/Omnibus/actions/runs/47477901775>`_,
+`native broker qualification <https://github.com/infocyph/Omnibus/actions/runs/47477901362>`_,
+`hosted endurance <https://github.com/infocyph/Omnibus/actions/runs/47477901315>`_
+and `matched release performance <https://github.com/infocyph/Omnibus/actions/runs/47477901409>`_.
+The tested merge revision has the same source tree. Unbound RPM improved by
+0.0031%; bound overhead was 2.6773%, within the 3% budget. All configured
+acceptance limits passed. These results cover that checkpoint, not every
+subsequent commit or a dedicated production machine. Final qualification
+uses the integrated laboratory main and remains revision-specific.
