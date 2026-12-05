@@ -6,6 +6,7 @@ namespace Infocyph\Omnibus\Integration\CacheLayer;
 
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\UniqueStamp;
+use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Sender;
 
 final readonly class UniqueSender implements Sender
@@ -43,6 +44,7 @@ final readonly class UniqueSender implements Sender
     #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
+        QueueName::assert($queue);
         $key = ($this->key)($envelope);
         $storageKey = PolicyKey::storage('unique', $key);
         $handle = $this->locks->acquire($storageKey, $this->waitSeconds, $this->leaseSeconds);
@@ -50,9 +52,18 @@ final readonly class UniqueSender implements Sender
             throw new DuplicateMessage(sprintf('Unique message "%s" is already active.', $key));
         }
 
-        return $this->sender->send(
-            $envelope->with(new UniqueStamp($handle->key, $handle->token, $this->leaseSeconds)),
-            $queue,
-        );
+        try {
+            $publication = $envelope->with(new UniqueStamp($handle->key, $handle->token, $this->leaseSeconds));
+        } catch (\InvalidArgumentException $failure) {
+            try {
+                $this->locks->release($handle);
+            } catch (\Throwable) {
+                // Local validation failed; preserve the primary error and let the lease expire.
+            }
+
+            throw $failure;
+        }
+
+        return $this->sender->send($publication, $queue);
     }
 }

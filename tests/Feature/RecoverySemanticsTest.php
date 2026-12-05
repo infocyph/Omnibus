@@ -37,6 +37,7 @@ use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
 
@@ -422,4 +423,35 @@ test('in-memory failure pruning preserves active and sent retry claims', functio
         ->and($store->releaseRetry($active))->toBeTrue()
         ->and($store->prune($clock->now()))->toBe(1)
         ->and($store->removeRetried($sent))->toBeTrue();
+});
+
+test('invalid queue names are rejected before uniqueness and failure retry acquire ownership', function (): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $transport = new InMemoryTransport($clock);
+    $unique = new UniqueSender(
+        $transport,
+        new InMemoryLockProvider($clock),
+        static fn(): string => 'preflight-order',
+    );
+    $message = new Envelope(new TestCommand('valid unique publication'));
+    expect(fn() => $unique->send($message, ''))->toThrow(InvalidArgumentException::class);
+    $unique->send($message, 'work');
+    expect($transport->size('work'))->toBe(1);
+
+    $store = new InMemoryFailureStore($clock);
+    $store->add(FailedMessage::decoded(
+        'preflight-retry',
+        'work',
+        new Envelope(new TestCommand('valid failed retry')),
+        1,
+        $clock->now(),
+        RuntimeException::class,
+        'failed',
+    ));
+    $manager = new FailureManager($store);
+    expect(fn() => $manager->retry('preflight-retry', $transport, ''))
+        ->toThrow(InvalidArgumentException::class);
+    $manager->retry('preflight-retry', $transport, 'work');
+    expect($transport->size('work'))->toBe(2)
+        ->and($store->find('preflight-retry'))->toBeNull();
 });

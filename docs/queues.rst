@@ -67,7 +67,8 @@ the same 16384-byte bound.
 Failure management
 ------------------
 
-``FailureManager`` retries decoded failures only. It first acquires a bounded
+``FailureManager`` retries decoded failures only. It validates an explicit
+queue override before acquiring ownership, then acquires a bounded
 claim for the failure ID, preventing two operators from sending the same
 failure concurrently. If validation or sending fails, the claim is released;
 an abandoned claim can be reclaimed after expiry. After the sender accepts the

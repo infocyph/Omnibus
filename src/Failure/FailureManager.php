@@ -13,6 +13,7 @@ use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Envelope\RouteStamp;
 use Infocyph\Omnibus\Envelope\UniqueStamp;
+use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Sender;
 
 final readonly class FailureManager
@@ -44,6 +45,7 @@ final readonly class FailureManager
     }
 
     /**
+     * @throws \InvalidArgumentException When the override queue is invalid.
      * @throws FailureNotFound When the failure does not exist.
      * @throws FailureRetryClaimUnavailable When another retry owns the failure.
      * @throws UndecodableFailure When the payload cannot be replayed.
@@ -57,6 +59,9 @@ final readonly class FailureManager
         ?string $queue = null,
         float $claimLeaseSeconds = 30.0,
     ): Envelope {
+        if ($queue !== null) {
+            QueueName::assert($queue);
+        }
         $claim = $this->failures->claimRetry($id, $claimLeaseSeconds);
 
         try {
