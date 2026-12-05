@@ -27,6 +27,7 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowNotFound;
 use Infocyph\Omnibus\Workflow\WorkflowStore;
 use Infocyph\Omnibus\Workflow\WorkflowTransition;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 use Psr\Clock\ClockInterface;
 
@@ -382,6 +383,7 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
      * @throws \UnexpectedValueException When stored queue data is malformed.
      * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
      * @throws \JsonException
+     * @throws CancelledException When the host cancels decoding.
      */
     private function reservationFromRow(array $row, string $queue, string $token): Reservation
     {
@@ -410,6 +412,10 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
 
             return Reservation::decoded($receipt, $queue, $envelope, $attempt, $messageId);
         } catch (\Throwable $failure) {
+            if ($failure instanceof CancelledException) {
+                throw $failure;
+            }
+
             return Reservation::undecodable(
                 $receipt,
                 $queue,

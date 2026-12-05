@@ -13,6 +13,7 @@ use Infocyph\Omnibus\Serialization\EnvelopeSerializer;
 use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Reservation;
 use Infocyph\Omnibus\Transport\Transport;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 
 class BrokerTransport implements Transport
@@ -53,14 +54,16 @@ class BrokerTransport implements Transport
             ));
         }
 
+        $deliveries = $this->backend->receive($queue, $limit, $visibilitySeconds);
+        if (count($deliveries) > $limit) {
+            throw new \UnexpectedValueException(sprintf(
+                'Broker returned more than the requested %d deliveries.',
+                $limit,
+            ));
+        }
+
         $reservations = [];
-        foreach ($this->backend->receive($queue, $limit, $visibilitySeconds) as $delivery) {
-            if (count($reservations) >= $limit) {
-                throw new \UnexpectedValueException(sprintf(
-                    'Broker returned more than the requested %d deliveries.',
-                    $limit,
-                ));
-            }
+        foreach ($deliveries as $delivery) {
             $delivery = self::delivery($delivery);
 
             try {
@@ -75,6 +78,10 @@ class BrokerTransport implements Transport
                     $delivery->messageId,
                 );
             } catch (\Throwable $failure) {
+                if ($failure instanceof CancelledException) {
+                    throw $failure;
+                }
+
                 $reservations[] = Reservation::undecodable(
                     $delivery->receipt,
                     $queue,

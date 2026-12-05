@@ -60,7 +60,9 @@ Poison payloads
 ---------------
 
 Malformed JSON, oversized payloads, unknown aliases, and codec failures become
-poison reservations. The consumer stores the bounded raw payload and decode
+poison reservations. Explicit Runwire host cancellation during decoding is
+propagated instead of being treated as poison; reserved work remains recoverable
+under the transport's normal visibility or channel lifecycle. The consumer stores the bounded raw payload and decode
 error, then rejects it. Poison work is not returned to the ready queue.
 Poison and unstamped terminal failure IDs use a direct 1..191-byte identifier
 in valid UTF-8 without ASCII controls; unsafe provider receipts become

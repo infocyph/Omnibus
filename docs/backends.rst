@@ -130,7 +130,10 @@ delays, prefetch/batches, and depth.
 * exact versus approximate depth;
 * maximum receive batch.
 
-Omnibus rejects unsupported requests and provider over-delivery. A broker
+Omnibus rejects unsupported requests and provider over-delivery before decoding
+an oversized batch. On a failed receive, the adapter must preserve native
+recovery of unsettled deliveries (visibility expiry or channel recovery); the
+library does not blindly acknowledge or release an uncertain receipt. A broker
 adapter must supply the stable logical message ID used at publication (not a
 transient receipt or unrelated provider-generated ID). The reservation fills a
 missing message-ID stamp from that identity; conflicting payload IDs become

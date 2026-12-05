@@ -10,6 +10,7 @@ use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Integration\Redis\CallbackRedisClient;
 use Infocyph\Omnibus\Integration\Redis\RedisBackendStateCorruption;
 use Infocyph\Omnibus\Integration\Redis\RedisTransport;
+use Infocyph\Omnibus\Serialization\CallbackEnvelopeSerializer;
 use Infocyph\Omnibus\Serialization\CallbackMessageCodec;
 use Infocyph\Omnibus\Serialization\CoreStampCodecs;
 use Infocyph\Omnibus\Serialization\JsonEnvelopeSerializer;
@@ -20,6 +21,8 @@ use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
 use Infocyph\Omnibus\Transport\InvalidReservation;
 use Infocyph\Omnibus\Transport\ReservationReceipt;
+use Infocyph\Runwire\Exception\CancelledException;
+use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use InvalidArgumentException;
 use UnexpectedValueException;
 
@@ -142,4 +145,26 @@ test('Redis transport rejects malformed batches hash-tag collisions and excessiv
             new FrozenClock(new DateTimeImmutable()),
             'prefix{collision}',
         ))->toThrow(InvalidArgumentException::class);
+});
+
+test('Redis decode cancellation propagates without a second settlement command', function (): void {
+    $failure = new CancelledException(CancellationReason::HOST_CANCELLED);
+    $serializer = TestSerializer::make();
+    $cancelled = new CallbackEnvelopeSerializer(
+        static fn(): never => throw $failure,
+        $serializer->encode(...),
+    );
+    $calls = 0;
+    $client = new CallbackRedisClient(static function () use (&$calls): array {
+        $calls++;
+
+        return ['row-1', 'raw', '1', 'stable-id'];
+    });
+    $transport = new RedisTransport(
+        $client,
+        $cancelled,
+        new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00')),
+    );
+    expect(fn() => [...$transport->receive('work')])->toThrow(CancelledException::class)
+        ->and($calls)->toBe(1);
 });

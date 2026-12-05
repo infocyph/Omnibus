@@ -14,10 +14,13 @@ use Infocyph\Omnibus\Integration\Broker\BrokerDelivery;
 use Infocyph\Omnibus\Integration\Broker\BrokerTransport;
 use Infocyph\Omnibus\Integration\Broker\UnsupportedBrokerCapability;
 use Infocyph\Omnibus\Integration\SQS\SqsTransport;
+use Infocyph\Omnibus\Serialization\CallbackEnvelopeSerializer;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingBrokerBackend;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
 use Infocyph\Omnibus\Transport\Reservation;
+use Infocyph\Runwire\Exception\CancelledException;
+use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use InvalidArgumentException;
 use RuntimeException;
 use UnexpectedValueException;
@@ -155,6 +158,22 @@ test('unsupported delayed settlement leaves the provider receipt untouched', fun
     $reservation = Reservation::decoded('receipt', 'work', new Envelope(new TestCommand('delay')), 1, 'stable-id');
 
     expect(fn() => $transport->release($reservation, 1.0))->toThrow(UnsupportedBrokerCapability::class)
+        ->and($backend->settled)->toBe([])
+        ->and($backend->sent)->toBe([]);
+});
+
+test('broker decode cancellation propagates without settling the native receipt', function (): void {
+    $failure = new CancelledException(CancellationReason::HOST_CANCELLED);
+    $serializer = TestSerializer::make();
+    $cancelled = new CallbackEnvelopeSerializer(
+        static fn(): never => throw $failure,
+        $serializer->encode(...),
+    );
+    $backend = new RecordingBrokerBackend(new BrokerCapabilities(true, true, false, 10));
+    $backend->deliveries = [new BrokerDelivery('native-receipt', 'stable-id', 'raw', 1)];
+    $transport = new BrokerTransport($backend, $cancelled);
+
+    expect(fn() => [...$transport->receive('work')])->toThrow(CancelledException::class)
         ->and($backend->settled)->toBe([])
         ->and($backend->sent)->toBe([]);
 });

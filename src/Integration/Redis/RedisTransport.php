@@ -16,6 +16,7 @@ use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Reservation;
 use Infocyph\Omnibus\Transport\ReservationReceipt;
 use Infocyph\Omnibus\Transport\Transport;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 use Psr\Clock\ClockInterface;
 
@@ -211,6 +212,10 @@ LUA;
                     ->with(new AttemptStamp($attempt));
                 $reservations[] = Reservation::decoded($receipt, $queue, $envelope, $attempt, $messageId);
             } catch (\Throwable $failure) {
+                if ($failure instanceof CancelledException) {
+                    throw $failure;
+                }
+
                 $reservations[] = Reservation::undecodable(
                     $receipt,
                     $queue,

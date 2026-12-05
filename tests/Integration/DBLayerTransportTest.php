@@ -24,6 +24,7 @@ use Infocyph\Omnibus\Integration\DBLayer\DBLayerTransport;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerWorkflowStore;
 use Infocyph\Omnibus\Integration\DBLayer\QueueSchema;
 use Infocyph\Omnibus\Integration\CacheLayer\UniqueTransport;
+use Infocyph\Omnibus\Serialization\CallbackEnvelopeSerializer;
 use Infocyph\Omnibus\Serialization\CallbackMessageCodec;
 use Infocyph\Omnibus\Serialization\CoreStampCodecs;
 use Infocyph\Omnibus\Serialization\JsonEnvelopeSerializer;
@@ -46,6 +47,8 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowNotFound;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use Infocyph\Runwire\Exception\CancelledException;
+use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use InvalidArgumentException;
 use JsonException;
 use LogicException;
@@ -885,4 +888,25 @@ test('DBLayer pruning preserves in-flight and sent retry reconciliation state', 
         ->and($failures->releaseRetry($active))->toBeTrue()
         ->and($failures->prune($clock->now()))->toBe(1)
         ->and($failures->removeRetried($sent))->toBeTrue();
+});
+
+test('database decode cancellation leaves the reservation recoverable after visibility expiry', function (): void {
+    [$connection, $transport, $failures, $clock, $serializer] = omnibusDatabaseQueue();
+    $failure = new CancelledException(CancellationReason::HOST_CANCELLED);
+    $cancelled = new CallbackEnvelopeSerializer(
+        static fn(): never => throw $failure,
+        $serializer->encode(...),
+    );
+    $interrupted = new DBLayerTransport($connection, $cancelled, $clock);
+    $transport->send(new Envelope(new TestCommand('recover')), 'work');
+
+    expect(fn() => [...$interrupted->receive('work', 1, 1.0)])->toThrow(CancelledException::class)
+        ->and($transport->size('work'))->toBe(0)
+        ->and($failures->all())->toBe([]);
+    $clock->advance('+2 seconds');
+    $reservation = [...$transport->receive('work')][0];
+    expect($reservation->attempt)->toBe(2)
+        ->and($reservation->envelope()->message)->toEqual(new TestCommand('recover'));
+    $transport->acknowledge($reservation);
+    expect($transport->size('work'))->toBe(0);
 });
