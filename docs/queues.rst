@@ -70,11 +70,14 @@ Failure management
 ``FailureManager`` retries decoded failures only. It validates an explicit
 queue override before acquiring ownership, then acquires a bounded
 claim for the failure ID, preventing two operators from sending the same
-failure concurrently. If validation or sending fails, the claim is released;
-an abandoned claim can be reclaimed after expiry. After the sender accepts the
-message, the record is marked ``sent`` and conditionally removed. If removal
-fails, the ``sent`` state remains non-retryable and
-``FailureRemovalAfterRetryFailed`` exposes the accepted envelope. A raw failure
+failure concurrently. If local replay validation fails before invoking the
+sender, the claim is released best effort. Once a sender is invoked, an
+exception leaves the claim held until expiry because publication may have
+occurred. After the sender accepts the message, the record is marked ``sent``
+and conditionally removed. A failure to record or remove the accepted retry
+raises ``FailureRemovalAfterRetryFailed`` with the accepted envelope. When
+``sent`` was persisted, the record remains non-retryable; otherwise the
+outcome must be reconciled before reclaiming the expired claim. A raw failure
 stays inspectable until its codec is restored; it cannot be retried as an
 object.
 

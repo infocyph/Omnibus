@@ -455,3 +455,25 @@ test('invalid queue names are rejected before uniqueness and failure retry acqui
     expect($transport->size('work'))->toBe(2)
         ->and($store->find('preflight-retry'))->toBeNull();
 });
+
+test('unique lease cleanup after local stamp rejection preserves the primary failure', function (bool $cleanupFails): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $locks = new InMemoryLockProvider($clock);
+    $locks->malformedToken = true;
+    $locks->releaseFails = $cleanupFails;
+    $transport = new InMemoryTransport($clock);
+    $unique = new UniqueSender($transport, $locks, static fn(): string => 'invalid-token', leaseSeconds: 2.0);
+    $message = new Envelope(new TestCommand('not yet published'));
+
+    expect(fn() => $unique->send($message, 'work'))->toThrow(InvalidArgumentException::class)
+        ->and($transport->size('work'))->toBe(0);
+    $locks->malformedToken = false;
+    $locks->releaseFails = false;
+    if ($cleanupFails) {
+        expect(fn() => $unique->send($message, 'work'))->toThrow(DuplicateMessage::class);
+        $clock->advance('+3 seconds');
+    }
+
+    $unique->send($message, 'work');
+    expect($transport->size('work'))->toBe(1);
+})->with([false, true]);

@@ -24,6 +24,8 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
 
     public bool $releaseFails = false;
 
+    public bool $malformedToken = false;
+
     public ?float $lastRefreshedLease = null;
 
     public function __construct(private readonly ?ClockInterface $clock = null) {}
@@ -39,7 +41,9 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         if (isset($this->locks[$key])) {
             return null;
         }
-        $token = hash('sha256', $key.(string) $waitSeconds.(string) $leaseSeconds);
+        $token = $this->malformedToken
+            ? "invalid\nprovider-token"
+            : hash('sha256', $key.(string) $waitSeconds.(string) $leaseSeconds);
         $this->locks[$key] = $token;
         if ($this->clock instanceof ClockInterface) {
             $this->expiresAt[$key] = $this->now() + $leaseSeconds;
