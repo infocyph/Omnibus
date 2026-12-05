@@ -155,8 +155,16 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
      */
     private static function scalarMap(mixed $value, string $field): array
     {
-        $values = self::stringMap($value, $field);
-        foreach ($values as $item) {
+        if (!is_array($value)) {
+            throw new \UnexpectedValueException(sprintf('Envelope field "%s" must be an object.', $field));
+        }
+        $values = [];
+        foreach ($value as $key => $item) {
+            if (!is_string($key)) {
+                throw new \UnexpectedValueException(
+                    sprintf('Envelope field "%s" must have string keys.', $field),
+                );
+            }
             if (
                 !is_bool($item)
                 && !is_float($item)
@@ -173,6 +181,7 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
                     sprintf('Envelope field "%s" must contain only finite floats.', $field),
                 );
             }
+            $values[$key] = $item;
         }
 
         return $values;

@@ -281,6 +281,7 @@ try {
         $workerMeanReceiveMilliseconds[] = $workerCalls > 0
             ? (float) ($workerNanoseconds / $workerCalls) / 1_000_000.0
             : 0.0;
+        /** @var mixed $latency */
         foreach ($workerLatencies as $latency) {
             if (!is_int($latency) || $latency < 0) {
                 throw new RuntimeException('A contention worker returned invalid latency.');

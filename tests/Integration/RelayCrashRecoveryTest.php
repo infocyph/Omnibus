@@ -103,8 +103,11 @@ test('atomic relay survives process loss and repeated delivery has one durable e
 
             $connection = new Connection(ConnectionConfig::fromArray($config));
             $transport = new DBLayerTransport($connection, TestSerializer::make(), $clock);
-            $sent = $connection->scalar('SELECT sent FROM relay_outbox WHERE id = ?', [$messageId]);
-            expect(in_array($sent, $commit ? [1, '1'] : [0, '0'], true))->toBeTrue()
+            expect(in_array(
+                $connection->scalar('SELECT sent FROM relay_outbox WHERE id = ?', [$messageId]),
+                $commit ? [1, '1'] : [0, '0'],
+                true,
+            ))->toBeTrue()
                 ->and($transport->size('relay'))->toBe($commit ? 1 : 0);
             $connection->disconnect();
             unset($transport, $connection);

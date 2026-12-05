@@ -252,15 +252,13 @@ test('JSON codec rejects cyclic payloads, malformed UTF-8 and nonfinite values b
         'adversarial',
         TestCommand::class,
         static function (TestCommand $message) use ($data): array {
-            $payload = [];
-            foreach ($data as $key => $value) {
+            foreach (array_keys($data) as $key) {
                 if (!is_string($key)) {
                     throw new UnexpectedValueException('Expected string fixture key.');
                 }
-                $payload[$key] = $value;
             }
 
-            return $payload + ['message' => $message->value];
+            return $data + ['message' => $message->value];
         },
         static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message', 'decoded')),
     );

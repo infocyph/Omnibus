@@ -470,12 +470,16 @@ if (is_string($replicaDatabase) && $replicaDatabase !== '' && $omnibusReplicaDri
             if (!is_array($result) || !array_is_list($result) || count($result) !== 2) {
                 throw new RuntimeException('Invalid writer-affinity transaction result.');
             }
-            [$state, $failure] = $result;
+            $state = $result[0];
+            $failure = $result[1];
             if (!$state instanceof WorkflowState) {
                 throw new RuntimeException('Expected durable workflow state from writer.');
             }
+            if (!$failure instanceof FailedMessage) {
+                throw new RuntimeException('Expected durable failure record from writer.');
+            }
             expect($state->status)->toBe(WorkflowStatus::Completed)
-                ->and($failure)->not->toBeNull();
+                ->and($failure->id)->toBe('writer-failure');
         } finally {
             foreach (array_reverse($tables) as $table) {
                 $connection->statement(sprintf('DROP TABLE IF EXISTS %s', $table));
