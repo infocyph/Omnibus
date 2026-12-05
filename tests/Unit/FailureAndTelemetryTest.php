@@ -519,3 +519,29 @@ test('in-memory failure listing preserves insertion order and list keys within t
         ->toBe(['third', 'first'])
         ->and($store->all())->toHaveCount(3);
 });
+
+test('execution metrics omit anonymous class source paths and process-local suffixes', function (): void {
+    $sink = new class implements TelemetrySink {
+        /** @var array<string, array<string, bool|float|int|string>> */
+        public array $attributes = [];
+
+        #[\Override]
+        public function record(string $metric, float|int $value, array $attributes = []): void
+        {
+            $this->attributes[$metric] = $attributes;
+        }
+    };
+    $scope = new ObservedExecutionScope(new DirectExecutionScope(), $sink);
+    $message = new class {};
+    $failure = new class('handler failed') extends RuntimeException {};
+
+    expect(fn() => $scope->run(new Envelope($message), static fn() => throw $failure))
+        ->toThrow(RuntimeException::class, 'handler failed')
+        ->and($sink->attributes['queue.processing.failed'])->toBe([
+            'message' => 'class@anonymous',
+            'failure' => RuntimeException::class . '@anonymous',
+        ])
+        ->and($sink->attributes['queue.processing.duration_ms'])->toBe([
+            'message' => 'class@anonymous',
+        ]);
+});

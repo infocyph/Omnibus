@@ -59,7 +59,8 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         $started = hrtime(true);
-        $reservations = [...$this->inner->receive($queue, $limit, $visibilitySeconds)];
+        $received = $this->inner->receive($queue, $limit, $visibilitySeconds);
+        $reservations = is_array($received) && array_is_list($received) ? $received : [...$received];
         $attributes = $this->attributes($queue);
         $this->record(
             'queue.receive.duration_ms',
@@ -101,10 +102,9 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         $this->inner->release($reservation, $delaySeconds);
-        $this->record('queue.released', 1, $this->attributes($reservation->queue));
-        $this->record('queue.retry_delay_ms', $delaySeconds * 1_000.0, $this->attributes(
-            $reservation->queue,
-        ));
+        $attributes = $this->attributes($reservation->queue);
+        $this->record('queue.released', 1, $attributes);
+        $this->record('queue.retry_delay_ms', $delaySeconds * 1_000.0, $attributes);
     }
 
     /**
@@ -121,12 +121,13 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         }
         $started = hrtime(true);
         $sent = $this->inner->send($envelope, $queue);
+        $attributes = $this->attributes($queue);
         $this->record(
             'queue.enqueue.duration_ms',
             (hrtime(true) - $started) / 1_000_000,
-            $this->attributes($queue),
+            $attributes,
         );
-        $this->record('queue.enqueued', 1, $this->attributes($queue));
+        $this->record('queue.enqueued', 1, $attributes);
 
         return $sent;
     }
