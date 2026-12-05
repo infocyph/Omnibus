@@ -43,23 +43,23 @@ claim limits remain caller-facing maxima; the adapters may return fewer rows so
 one atomic reservation or claim stays within the active connection's bind
 budget.
 
-## Highlights
+## Features
 
-- Explicit, cached route, handler, listener, codec, transport, and factory maps
-- Direct synchronous handlers and ordered PSR-14 events
-- Ordered handler middleware shared by synchronous and consumer execution
-- In-memory, DBLayer, Redis/Valkey, AMQP, and SQS transport boundaries
-- Bounded consumers, long-running workers, and optional fixed process concurrency
-- Portable cooperative worker heartbeat and external graceful-stop integration
-- Conditional reservation settlement and visibility-based crash recovery
-- Bounded retries, poison-payload capture, and durable failure management
-- Safe versioned JSON envelopes with allow-listed aliases and strict limits
-- CacheLayer uniqueness, overlap, rate-limit, and circuit-breaker decorators
-- Redis-free operation through DBLayer, including zero-service SQLite; Memcached
-  may back lease-based uniqueness and overlap but is not a queue transport
-- Persistent chains and batches with idempotent terminal transitions
-- Provider-neutral scheduling, broadcasting, after-response, and telemetry
-- No filesystem scanning, hidden provider initialization, or runtime discovery
+- **[Message bus and routing](docs/messages.rst):** Synchronous commands with returned handler results; asynchronous dispatch of ordinary objects in immutable envelopes; typed lifecycle stamps; explicit class/interface route and handler maps with cached resolution; named transport registry and delayed routing.
+- **[Handlers and middleware](docs/handler-middleware.rst):** Ordered middleware shared by synchronous and queued handlers; delivery metadata, short-circuiting, result transformation and exception propagation.
+- **[Events and listeners](docs/events.rst):** PSR-14 synchronous events, configured listener order, stoppable events, queued listeners and explicit listener resolution.
+- **[Queue transports](docs/backends.rst):** Synchronous, in-memory, optional DBLayer (SQLite, MySQL, MariaDB, PostgreSQL, SQL Server), Redis/Valkey via atomic Lua, and provider-neutral AMQP and SQS adapters; batch receive, delayed delivery/release and depth where supported.
+- **[Delivery and retry](docs/queues.rst):** Stable logical message IDs, conditional acknowledgement/release/rejection, visibility-expiry recovery where supported, attempt tracking, configurable exponential backoff/jitter, custom retry strategies and non-retryable failures.
+- **[Serialization](docs/serialization.rst):** Versioned JSON envelopes, explicit message/stamp alias registries, custom codecs and bounded callback/binary serialization; payload byte, depth and stamp limits; poison-payload capture.
+- **[Failure management](docs/queues.rst):** In-memory or DBLayer failure stores; bounded inspection, retry with expiring ownership claims, sent-state reconciliation, removal, pruning and flush.
+- **[Workflows](docs/workflows.rst):** Sequential chains and parallelizable batches, in-memory or DBLayer state stores, bounded dispatch claims, cancellation, completion/failure/finalization events, handled-state reconciliation and atomic queue/workflow settlement when sharing a DBLayer connection.
+- **[Coordination policies](docs/policies.rst):** Optional CacheLayer-backed queued uniqueness with detached leases, overlap protection, fixed-window rate limiting and circuit breaking, including half-open probe ownership.
+- **[Consumers and workers](docs/operations.rst):** Bounded consumer tasks, configurable worker prefetch/visibility, idle backoff/jitter, runtime/message/memory recycling, cooperative deadlines and cancellation, heartbeat, graceful stop, optional signal handling and native or Runwire fixed-process pools with bounded restart policies.
+- **[Deferred dispatch and host integration](docs/integration.rst):** DBLayer after-commit dispatch, host-owned after-response dispatch, optional Runwire runtime/request/coroutine context forwarding, cancellation and portable direct/FPM execution.
+- **[Scheduling and broadcasting](docs/scheduling-and-broadcasting.rst):** Stable-key message factories and host-scheduler dispatch; provider-neutral broadcasts, public/private/presence channels, channel authorization contracts and callback broadcaster adapters.
+- **[Observability and testing](docs/testing.rst):** Opt-in transport, execution and failure-store telemetry decorators with isolated exporter failures; recording sender, in-memory transport/failure/workflow stores and PSR clock injection for deterministic tests.
+
+Durable delivery is at-least-once, not exactly-once. Broker SDKs and native capabilities (including FIFO, DLQ, TLS and quorum behavior) belong to the selected adapter/provider; Omnibus supplies the integration contracts, not bundled SDK clients. Scheduling and after-response execution require host lifecycle adapters, and after-commit dispatch is not a crash-safe outbox. Memcached can back supported coordination leases, not message queues. NATS and Kafka are future integrations, not current features.
 
 ## Quick start
 

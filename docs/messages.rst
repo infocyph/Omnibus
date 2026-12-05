@@ -46,16 +46,17 @@ throws ``TransportNotFound``; Omnibus never silently falls back.
 Boundary limits
 ---------------
 
-* Queue names contain 1 through 191 bytes and no ASCII control characters.
+* Queue names contain 1 through 191 valid UTF-8 bytes and no ASCII control characters.
 * Transport names contain 1 through 100 bytes.
-* Message IDs contain 1 through 191 bytes; workflow and workflow-item IDs
+* Message IDs contain 1 through 191 valid UTF-8 bytes without ASCII control characters;
+  workflow and workflow-item IDs
   contain at most 26 bytes.
 * Receive and workflow-pending limits contain 1 through 1000 items.
 * Delays and visibility timeouts must be finite and non-negative (strictly
   positive for visibility).
 * Durable microsecond timestamps reject integer overflow before arithmetic.
-* Opaque provider receipts are bounded at 4096 bytes. Oversized-but-valid
-  provider receipts are hashed to a stable bounded terminal-failure ID.
+* Opaque provider receipts are bounded at 4096 bytes. Invalid candidate failure
+  identifiers are mapped to a stable bounded receipt-derived ID.
 
 ``InMemoryTransport`` also assigns a message ID, matching durable transport
 behavior and keeping tests representative.
