@@ -119,10 +119,11 @@ final class InMemoryTransport implements Transport
             throw new \InvalidArgumentException('Release delay must be a finite non-negative number.');
         }
 
+        $availableAt = $this->timestamp() + $delaySeconds;
         $item = $this->forget($reservation);
         $this->queues[$reservation->queue][] = [
             'envelope' => $item['envelope'],
-            'available_at' => $this->timestamp() + $delaySeconds,
+            'available_at' => $availableAt,
             'attempt' => $item['attempt'],
         ];
     }

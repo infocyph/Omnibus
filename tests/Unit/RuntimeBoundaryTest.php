@@ -19,6 +19,7 @@ use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Testing\RecordingSender;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
+use Infocyph\Omnibus\Transport\InMemoryTransport;
 use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Reservation;
 use Infocyph\Omnibus\Transport\ReservationReceipt;
@@ -28,6 +29,7 @@ use Infocyph\Omnibus\Workflow\WorkflowItem;
 use Infocyph\Omnibus\Workflow\WorkflowState;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use InvalidArgumentException;
+use Psr\Clock\ClockInterface;
 use RuntimeException;
 
 test('queue names are bounded consistently at public boundaries', function (): void {
@@ -174,4 +176,36 @@ test('valid multibyte workflow and transport identities remain usable', function
     expect($store->find($id)?->id)->toBe($id)
         ->and((new Route($name))->transport)->toBe($name)
         ->and((new TransportRegistry([$name => $sender]))->get($name))->toBe($sender);
+});
+
+test('in-memory release preserves reservation ownership when the clock fails', function (): void {
+    $clock = new class implements ClockInterface {
+        public bool $unavailable = false;
+
+        /** @throws RuntimeException */
+        #[\Override]
+        public function now(): DateTimeImmutable
+        {
+            if ($this->unavailable) {
+                throw new RuntimeException('Clock unavailable.');
+            }
+
+            return new DateTimeImmutable('2026-01-01T00:00:00+00:00');
+        }
+    };
+    $transport = new InMemoryTransport($clock);
+    $sent = $transport->send(new Envelope(new TestCommand('retry')), 'work');
+    $reservation = [...$transport->receive('work')][0];
+    $clock->unavailable = true;
+
+    expect(fn() => $transport->release($reservation))->toThrow(RuntimeException::class, 'Clock unavailable.');
+
+    $clock->unavailable = false;
+    $transport->release($reservation);
+    $redelivery = [...$transport->receive('work')][0];
+
+    expect($redelivery->messageId)->toBe($sent->last(MessageIdStamp::class)?->id)
+        ->and($redelivery->attempt)->toBe(2);
+    $transport->acknowledge($redelivery);
+    expect($transport->size('work'))->toBe(0);
 });
