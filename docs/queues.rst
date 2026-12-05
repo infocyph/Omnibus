@@ -88,7 +88,10 @@ raises ``FailureRemovalAfterRetryFailed`` with the accepted envelope. When
 ``sent`` was persisted, the record remains non-retryable; otherwise the
 outcome must be reconciled before reclaiming the expired claim. A raw failure
 stays inspectable until its codec is restored; it cannot be retried as an
-object.
+object. Explicit Runwire cancellation during database failure hydration
+propagates rather than appearing as registry drift. If a retry claim was
+already acquired before hydration was interrupted, its bounded lease remains
+recoverable on expiry; no publication has been attempted by the manager.
 
 Set ``claimLeaseSeconds`` longer than the sender's ordinary maximum latency. As
 with queue visibility, reclaiming an expired claim favors crash recovery and

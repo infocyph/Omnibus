@@ -951,3 +951,32 @@ test('DBLayer rejects mismatched stored workflow message identities before dispa
     expect($claims)->toHaveCount(1)
         ->and($claims[0]->item->envelope->last(MessageIdStamp::class)?->id)->toBe('original-message');
 });
+
+test('failure-store decoding propagates host cancellation and retains bounded retry ownership', function (): void {
+    [$connection, , $failures, $clock, $serializer] = omnibusDatabaseQueue();
+    $failure = new CancelledException(CancellationReason::HOST_CANCELLED);
+    $cancelled = new CallbackEnvelopeSerializer(
+        static fn(): never => throw $failure,
+        $serializer->encode(...),
+    );
+    $interrupted = new DBLayerFailureStore($connection, $cancelled, clock: $clock);
+    $failures->add(FailedMessage::decoded(
+        'cancelled-hydration',
+        'work',
+        new Envelope(new TestCommand('recover')),
+        1,
+        $clock->now(),
+        RuntimeException::class,
+        'failed',
+    ));
+
+    expect(fn() => $interrupted->find('cancelled-hydration'))->toThrow(CancelledException::class)
+        ->and(fn() => $interrupted->all())->toThrow(CancelledException::class)
+        ->and(fn() => $interrupted->claimRetry('cancelled-hydration', 1.0))->toThrow(CancelledException::class)
+        ->and(fn() => $failures->claimRetry('cancelled-hydration', 1.0))->toThrow(FailureRetryClaimUnavailable::class);
+
+    $clock->advance('+2 seconds');
+    $claim = $failures->claimRetry('cancelled-hydration', 1.0);
+    expect($claim->failure->envelope?->message)->toEqual(new TestCommand('recover'))
+        ->and($failures->releaseRetry($claim))->toBeTrue();
+});

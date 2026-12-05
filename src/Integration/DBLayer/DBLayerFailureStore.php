@@ -15,6 +15,7 @@ use Infocyph\Omnibus\Integration\Runwire\RunwireBinding;
 use Infocyph\Omnibus\Internal\Time;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Serialization\EnvelopeSerializer;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 use Psr\Clock\ClockInterface;
 
@@ -458,6 +459,8 @@ final readonly class DBLayerFailureStore implements FailureStore
                     $failureClass,
                     $reason,
                 );
+            } catch (CancelledException $failure) {
+                throw $failure;
             } catch (\Throwable) {
                 // Registry drift must not make the failure store unreadable.
             }
