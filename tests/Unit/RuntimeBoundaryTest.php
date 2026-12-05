@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\ConsumerResult;
 use Infocyph\Omnibus\Envelope\BatchStamp;
 use Infocyph\Omnibus\Envelope\ChainStamp;
+use Infocyph\Omnibus\Envelope\DelayStamp;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Envelope\RouteStamp;
@@ -18,6 +19,7 @@ use Infocyph\Omnibus\Internal\Time;
 use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Testing\RecordingSender;
+use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
 use Infocyph\Omnibus\Transport\QueueName;
@@ -207,5 +209,33 @@ test('in-memory release preserves reservation ownership when the clock fails', f
     expect($redelivery->messageId)->toBe($sent->last(MessageIdStamp::class)?->id)
         ->and($redelivery->attempt)->toBe(2);
     $transport->acknowledge($redelivery);
+    expect($transport->size('work'))->toBe(0);
+});
+
+test('bounded memory reservations preserve delayed and unselected queue entries', function (): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $transport = new InMemoryTransport($clock);
+    $delayed = $transport->send(new Envelope(new TestCommand('delayed'), [new DelayStamp(10)]), 'work');
+    $first = $transport->send(new Envelope(new TestCommand('first')), 'work');
+    $second = $transport->send(new Envelope(new TestCommand('second')), 'work');
+
+    $delivery = [...$transport->receive('work', 1, 5.0)][0];
+    expect($delivery->messageId)->toBe($first->last(MessageIdStamp::class)?->id)
+        ->and($transport->size('work'))->toBe(1);
+
+    $next = [...$transport->receive('work')][0];
+    expect($next->messageId)->toBe($second->last(MessageIdStamp::class)?->id);
+    $transport->acknowledge($next);
+
+    $clock->advance('+10 seconds');
+    $rest = [...$transport->receive('work', 2)];
+    expect($rest)->toHaveCount(2)
+        ->and($rest[0]->messageId)->toBe($delayed->last(MessageIdStamp::class)?->id)
+        ->and($rest[1]->messageId)->toBe($delivery->messageId)
+        ->and($rest[1]->attempt)->toBe(2);
+
+    foreach ($rest as $reservation) {
+        $transport->acknowledge($reservation);
+    }
     expect($transport->size('work'))->toBe(0);
 });

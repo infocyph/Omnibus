@@ -14,7 +14,7 @@ use Psr\Clock\ClockInterface;
 final class InMemoryTransport implements Transport
 {
     /**
-     * @var array<string, list<array{
+     * @var array<string, array<int, array{
      *     envelope: Envelope,
      *     available_at: float,
      *     attempt: int
@@ -65,17 +65,15 @@ final class InMemoryTransport implements Transport
 
         $now = $this->timestamp();
         $this->restoreExpired($now);
-        $pending = $this->queues[$queue] ?? [];
-        if ($pending === []) {
+        if (!isset($this->queues[$queue])) {
             return [];
         }
 
         $deliveries = [];
-        $remaining = [];
-        foreach ($pending as $item) {
-            if (count($deliveries) >= $limit || $item['available_at'] > $now) {
-                $remaining[] = $item;
-
+        $selected = [];
+        $reservations = [];
+        foreach ($this->queues[$queue] as $index => $item) {
+            if ($item['available_at'] > $now) {
                 continue;
             }
 
@@ -86,15 +84,28 @@ final class InMemoryTransport implements Transport
             if (!$messageId instanceof MessageIdStamp) {
                 throw new \LogicException('Queued envelopes must have a message ID.');
             }
-            $this->reserved[$receipt] = [
+            $reservations[$receipt] = [
                 'envelope' => $item['envelope'],
                 'queue' => $queue,
                 'expires_at' => $now + $visibilitySeconds,
                 'attempt' => $attempt,
             ];
             $deliveries[] = Reservation::decoded($receipt, $queue, $envelope, $attempt, $messageId->id);
+            $selected[] = $index;
+            if (count($deliveries) === $limit) {
+                break;
+            }
         }
-        $this->queues[$queue] = $remaining;
+
+        foreach ($selected as $index) {
+            unset($this->queues[$queue][$index]);
+        }
+        if ($this->queues[$queue] === []) {
+            unset($this->queues[$queue]);
+        }
+        foreach ($reservations as $receipt => $reservation) {
+            $this->reserved[$receipt] = $reservation;
+        }
 
         return $deliveries;
     }
