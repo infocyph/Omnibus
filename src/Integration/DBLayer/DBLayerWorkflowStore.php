@@ -597,36 +597,8 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
                 [$id, $kind, count($envelopes)],
             );
             $chunkSize = $connection->safeBatchSize(parametersPerRow: 10, requested: 100);
-            $rows = [];
-            foreach ($envelopes as $index => $envelope) {
-                $itemId = ULID::generateMonotonic();
-                $envelope = $envelope->without(ChainStamp::class, BatchStamp::class);
-                if (!$envelope->last(MessageIdStamp::class) instanceof MessageIdStamp) {
-                    $envelope = $envelope->with(new MessageIdStamp(ULID::generateMonotonic()));
-                }
-                $stamp = $kind === 'chain'
-                    ? new ChainStamp($id, $itemId, $index)
-                    : new BatchStamp($id, $itemId, $index);
-                $rows[] = [
-                    'workflow_id' => $id,
-                    'item_id' => $itemId,
-                    'message_id' => $envelope->last(MessageIdStamp::class)->id
-                        ?? throw new \LogicException('Workflow items must have a message ID.'),
-                    'item_index' => $index,
-                    'queue_name' => $queue,
-                    'payload' => StoredPayload::encode($this->serializer->encode($envelope->with($stamp))),
-                    'item_status' => 'pending',
-                    'dispatch_claim_token' => null,
-                    'dispatch_claim_until' => null,
-                    'handled_at' => null,
-                ];
-                if (count($rows) >= $chunkSize) {
-                    $this->insertItems($connection, $rows);
-                    $rows = [];
-                }
-            }
-            if ($rows !== []) {
-                $this->insertItems($connection, $rows);
+            foreach (array_chunk($envelopes, $chunkSize, true) as $chunk) {
+                $this->insertItems($connection, $this->itemRows($id, $kind, $queue, $chunk));
             }
         }, 3);
     }
@@ -716,6 +688,42 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         if (!$connection->insert($compiled->sql, $compiled->bindings)) {
             throw new \RuntimeException('DBLayer did not insert workflow items.');
         }
+    }
+
+    /**
+     * @param array<int, Envelope> $envelopes
+     * @return list<array<string, mixed>>
+     * @throws \Throwable Propagated by identifier generation or the caller-provided serializer.
+     */
+    private function itemRows(string $id, string $kind, string $queue, array $envelopes): array
+    {
+        $rows = [];
+        foreach ($envelopes as $index => $envelope) {
+            $itemId = ULID::generateMonotonic();
+            $envelope = $envelope->without(ChainStamp::class, BatchStamp::class);
+            $messageId = $envelope->last(MessageIdStamp::class);
+            if ($messageId === null) {
+                $messageId = new MessageIdStamp(ULID::generateMonotonic());
+                $envelope = $envelope->with($messageId);
+            }
+            $stamp = $kind === 'chain'
+                ? new ChainStamp($id, $itemId, $index)
+                : new BatchStamp($id, $itemId, $index);
+            $rows[] = [
+                'workflow_id' => $id,
+                'item_id' => $itemId,
+                'message_id' => $messageId->id,
+                'item_index' => $index,
+                'queue_name' => $queue,
+                'payload' => StoredPayload::encode($this->serializer->encode($envelope->with($stamp))),
+                'item_status' => 'pending',
+                'dispatch_claim_token' => null,
+                'dispatch_claim_until' => null,
+                'handled_at' => null,
+            ];
+        }
+
+        return $rows;
     }
 
     /**
