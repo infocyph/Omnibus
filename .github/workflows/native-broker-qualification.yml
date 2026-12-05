@@ -27,13 +27,14 @@ concurrency:
 
 jobs:
   native:
-    name: "${{ matrix.scenario }} / PostgreSQL / PHP 8.5"
+    name: "${{ matrix.scenario }} / ${{ matrix.package }} / PostgreSQL / PHP 8.5"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 8
       matrix:
+        package: [candidate]
         scenario:
           - ecosystem-amqp
           - ecosystem-amqp-dlq
@@ -59,6 +60,12 @@ jobs:
           - ecosystem-sqs-wire-ack
           - ecosystem-sqs-consumer-failures
           - ecosystem-sqs-tls-contracts
+        include:
+          - {scenario: ecosystem-amqp, package: published}
+          - {scenario: ecosystem-amqp-tls-settlement-acknowledged, package: published}
+          - {scenario: ecosystem-amqp-quorum-minority-leader-publish, package: published}
+          - {scenario: ecosystem-amqp-quorum-minority-leader-receive, package: published}
+          - {scenario: ecosystem-amqp-quorum-minority-follower-publish, package: published}
     services:
       postgres:
         image: postgres:17
@@ -87,6 +94,7 @@ jobs:
           ref: main
           persist-credentials: false
       - name: Check out exact Omnibus candidate
+        if: matrix.package == 'candidate'
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -99,15 +107,21 @@ jobs:
           backend: pgsql
           host: worker
           extensions: pcntl, pdo_mysql, pdo_pgsql, pdo_sqlite, sqlite3, redis, curl, mbstring, intl, sodium, zip, fileinfo, apcu, shmop, sysvsem
+      - name: Record published baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$EVIDENCE/playground-revision.txt"
+          cp "$EVIDENCE/packages.json" "$EVIDENCE/published-packages.json"
+          cp "$PROJECT/composer.lock" "$EVIDENCE/published-composer.lock"
       - name: Resolve candidate through Composer
+        if: matrix.package == 'candidate'
         shell: bash
         run: |
           set -euo pipefail
           candidate="$GITHUB_WORKSPACE/.omnibus-candidate"
-          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$EVIDENCE/playground-revision.txt"
           git -C "$candidate" rev-parse HEAD > "$EVIDENCE/omnibus-candidate-revision.txt"
           cd "$PROJECT"
-          cp "$EVIDENCE/packages.json" "$EVIDENCE/published-packages.json"
           published="$(php -r 'require "vendor/autoload.php"; $v=Composer\InstalledVersions::getPrettyVersion("infocyph/omnibus"); if (!is_string($v) || $v === "") { throw new RuntimeException("Missing published Omnibus version"); } echo $v;')"
           repository="$(php -r 'echo json_encode(["type"=>"path","url"=>$argv[1],"options"=>["symlink"=>false,"versions"=>["infocyph/omnibus"=>"dev-omnibus-candidate"]]], JSON_THROW_ON_ERROR);' "$candidate")"
           composer config --json repositories.omnibus-candidate "$repository"
@@ -126,15 +140,23 @@ jobs:
           REDIS_SERVICE: ${{ job.services.redis.id }}
         run: bash qa/workloads/ecosystem.sh
       - name: Verify exact candidate remained installed after SDK setup
-        if: always()
+        if: always() && matrix.package == 'candidate'
         shell: bash
         run: |
           set -euo pipefail
           diff -qr "$GITHUB_WORKSPACE/.omnibus-candidate/src" "$PROJECT/vendor/infocyph/omnibus/src"
+      - name: Capture final resolved dependencies
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT"
+          composer show --format=json > "$EVIDENCE/final-packages.json"
+          cp composer.lock "$EVIDENCE/final-composer.lock"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: native-broker-${{ matrix.scenario }}
+          name: native-broker-${{ matrix.package }}-${{ matrix.scenario }}
           path: ${{ runner.temp }}/workload-evidence/
           if-no-files-found: error
           retention-days: 30
