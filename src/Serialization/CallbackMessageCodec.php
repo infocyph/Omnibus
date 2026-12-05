@@ -28,10 +28,10 @@ final readonly class CallbackMessageCodec implements MessageCodec
         if (
             $name === ''
             || strlen($name) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $name) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $name) !== 0
         ) {
             throw new \InvalidArgumentException(
-                'Message codec aliases must contain between 1 and 200 bytes without control characters.',
+                'Message codec aliases must contain between 1 and 200 UTF-8 bytes without ASCII control characters.',
             );
         }
         if (!class_exists($messageType) || !new \ReflectionClass($messageType)->isInstantiable()) {

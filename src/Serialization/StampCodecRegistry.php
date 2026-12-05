@@ -63,7 +63,7 @@ final readonly class StampCodecRegistry
         if (
             $alias === ''
             || strlen($alias) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $alias) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $alias) !== 0
             || !class_exists($type)
             || !is_a($type, Stamp::class, true)
             || !new \ReflectionClass($type)->isInstantiable()

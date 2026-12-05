@@ -19,7 +19,7 @@ entry points, host ownership, cancellation checks, and synchronous fallback
 are intended to remain unchanged; final compatibility and release qualification are pending.
 The 3.0 notes below describe that release's historical dependency generation.
 
-Textual queue, message, workflow and routing identities must be well-formed
+Textual queue, message, workflow and routing identities and codec aliases must be well-formed
 UTF-8 without ASCII control characters; existing byte limits continue to
 apply. Opaque provider receipts are not text identities. Validate existing
 application-generated identifiers before cutover. Invalid JSON payload values

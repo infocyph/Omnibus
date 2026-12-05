@@ -305,3 +305,33 @@ test('callback message codecs reject nested JsonSerializable objects without inv
     expect(fn() => $codec->encode(new TestCommand('test')))->toThrow(UnexpectedValueException::class)
         ->and($value->calls)->toBe(0);
 });
+
+test('codec aliases reject malformed text and retain valid multibyte aliases', function (): void {
+    $message = static fn(string $alias): CallbackMessageCodec => new CallbackMessageCodec(
+        $alias,
+        TestCommand::class,
+        static fn(TestCommand $value): array => ['value' => $value->value],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
+    );
+    $stamp = static fn(string $alias): CallbackStampCodec => new CallbackStampCodec(
+        $alias,
+        MessageIdStamp::class,
+        static fn(MessageIdStamp $value): array => ['id' => $value->id],
+        static fn(array $data): MessageIdStamp => new MessageIdStamp(TestSerializer::stringField($data, 'id')),
+    );
+
+    expect(fn() => $message("invalid\xFF"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $stamp("invalid\xFF"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $message("invalid\n"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $stamp("invalid\0"))->toThrow(InvalidArgumentException::class);
+
+    $messages = new MessageCodecRegistry([$message('message-é')]);
+    $stamps = new StampCodecRegistry([$stamp('stamp-é')]);
+    $serializer = new JsonEnvelopeSerializer($messages, $stamps);
+    $envelope = $serializer->decode($serializer->encode(new Envelope(
+        new TestCommand('value'),
+        [new MessageIdStamp('id')],
+    )));
+    expect($envelope->message)->toEqual(new TestCommand('value'))
+        ->and($envelope->last(MessageIdStamp::class)?->id)->toBe('id');
+});

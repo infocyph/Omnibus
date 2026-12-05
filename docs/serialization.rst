@@ -30,6 +30,8 @@ runtime types. Codec runtime types must be concrete classes and are resolved by
 exact class only; interface registrations and polymorphic persistent lookup are
 rejected.
 
+Message and stamp aliases must contain 1 through 200 valid UTF-8 bytes without
+ASCII control characters. This applies to callback and custom registry codecs.
 Message aliases should be stable and versioned, for example
 ``billing.invoice.create.v1``. The codec owns migration from that payload
 version to the current application object.
