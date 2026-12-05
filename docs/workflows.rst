@@ -30,16 +30,22 @@ Workflow item state has one meaning at each boundary:
 ``WorkflowExecutionScope`` performs the item-aware execution check. It executes
 only ``dispatched`` items and marks them ``handled`` after the handler returns.
 Redelivered ``handled``, ``succeeded``, ``failed``, or ``cancelled`` items skip
-business code. A delivery for ``pending`` or ``dispatching`` is a
-``WorkflowInconsistentDelivery``.
+business code. A delivery for ``pending`` or ``dispatching`` may arrive before
+publication confirmation or after an uncertain claim has expired. If its stable
+message and workflow identity match a stored item, ``WorkflowDispatchUnconfirmed``
+propagates without handler execution, failure persistence, release, or rejection.
+The worker supervisor must recover the reservation through provider visibility
+expiry or connection recovery after dispatch confirmation is reconciled. An
+unmatched identity remains ``WorkflowInconsistentDelivery``.
 
 Dispatch claims
 ---------------
 
 The store atomically changes eligible items from ``pending`` to
 ``dispatching`` and returns a token and expiry. A successful send confirms that
-token and changes the item to ``dispatched``. A send error releases the current
-token and every unattempted claim from the same chunk to ``pending``. Earlier
+token and changes the item to ``dispatched``. A send error retains the attempted
+claim until expiry and releases every unattempted claim from the same chunk to
+``pending``. Earlier
 successfully confirmed items remain ``dispatched``. Stale tokens cannot confirm
 or release a newer claim, and expired claims can be reclaimed. A chain claims
 one item; a batch is dispatched in bounded chunks of 100 until all of its

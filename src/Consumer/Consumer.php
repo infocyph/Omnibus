@@ -13,6 +13,7 @@ use Infocyph\Omnibus\Integration\Runwire\RunwireBinding;
 use Infocyph\Omnibus\Retry\RetryStrategy;
 use Infocyph\Omnibus\Transport\Receiver;
 use Infocyph\Omnibus\Transport\Reservation;
+use Infocyph\Omnibus\Workflow\WorkflowDispatchUnconfirmed;
 use Infocyph\Runwire\Coroutine\CoroutineScope;
 use Infocyph\Runwire\RequestContext;
 use Infocyph\Runwire\RuntimeContext;
@@ -163,7 +164,7 @@ final readonly class Consumer
         Reservation $reservation,
         Envelope $envelope,
     ): bool {
-        if ($this->runwire->isHostCancellation($exception)) {
+        if ($exception instanceof WorkflowDispatchUnconfirmed || $this->runwire->isHostCancellation($exception)) {
             throw $exception;
         }
 

@@ -36,6 +36,7 @@ use Infocyph\Omnibus\Workflow\ChainFailed;
 use Infocyph\Omnibus\Workflow\InMemoryWorkflowStore;
 use Infocyph\Omnibus\Workflow\WorkflowCoordinator;
 use Infocyph\Omnibus\Workflow\WorkflowDispatchFailed;
+use Infocyph\Omnibus\Workflow\WorkflowDispatchUnconfirmed;
 use Infocyph\Omnibus\Workflow\WorkflowExecutionScope;
 use Infocyph\Omnibus\Workflow\WorkflowFailureStore;
 use Infocyph\Omnibus\Workflow\WorkflowInconsistentDelivery;
@@ -791,3 +792,49 @@ test('workflow item rejects an embedded identity that disagrees with its row ide
         $envelope,
     ))->toThrow(WorkflowInconsistentDelivery::class);
 });
+
+test('valid unconfirmed workflow delivery is preserved until dispatch confirmation', function (bool $releaseClaim): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $inner = new InMemoryTransport($clock);
+    $store = new InMemoryWorkflowStore($clock);
+    $coordinator = new WorkflowCoordinator($store, $inner);
+    $transport = new WorkflowTransport($inner, $coordinator);
+    $id = '01WORKFLOW0000000000000000';
+    $store->createBatch($id, [new Envelope(new TestCommand('early delivery'))], 'work');
+    $claim = $store->claimPending($id)[0];
+    $inner->send($claim->item->envelope, 'work');
+    if ($releaseClaim) {
+        $store->releaseDispatchClaim($id, $claim->item->itemId, $claim->token);
+    }
+    $handled = [];
+    $failures = new InMemoryFailureStore();
+    $consumer = new Consumer(
+        $transport,
+        new HandlerInvoker(new HandlerMap([
+            TestCommand::class => static function (TestCommand $message) use (&$handled): void {
+                $handled[] = $message->value;
+            },
+        ])),
+        new ExponentialRetryStrategy(maximumAttempts: 1),
+        new WorkflowFailureStore($failures, $coordinator),
+        $clock,
+        new WorkflowExecutionScope(new DirectExecutionScope(), $store),
+    );
+
+    expect(fn() => $consumer->run('work', visibilitySeconds: 1.0))
+        ->toThrow(WorkflowDispatchUnconfirmed::class)
+        ->and($handled)->toBe([])
+        ->and($failures->all())->toBe([])
+        ->and($store->itemStatus($id, $claim->item->itemId, 0))
+        ->toBe($releaseClaim ? WorkflowItemStatus::Pending : WorkflowItemStatus::Dispatching);
+
+    // The test knows publication succeeded; reconcile its claim without republishing.
+    $confirmation = $releaseClaim ? $store->claimPending($id)[0] : $claim;
+    $store->confirmDispatched($id, $confirmation->item->itemId, $confirmation->token);
+    $clock->advance('+2 seconds');
+    expect($consumer->run('work')->succeeded)->toBe(1)
+        ->and($handled)->toBe(['early delivery'])
+        ->and($failures->all())->toBe([])
+        ->and($store->find($id)?->status)->toBe(WorkflowStatus::Completed)
+        ->and($transport->size('work'))->toBe(0);
+})->with([false, true]);
