@@ -221,6 +221,10 @@ Telemetry is decorator based:
      - Terminal failure count and class.
 
 Each observation calls ``TelemetrySink::record()`` with scalar attributes.
+An unavailable or invalid observation clock omits enqueue timestamps and queue-age
+samples without preventing publication or settlement. The underlying transport's
+own clock and errors remain authoritative.
+
 Exporter failures are swallowed by the decorators: observability cannot turn a
 successful enqueue or settlement into an apparent failure, prevent failure
 persistence, or mask the original handler exception.

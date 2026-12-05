@@ -38,6 +38,7 @@ use Infocyph\Omnibus\Transport\InMemoryTransport;
 use Infocyph\Omnibus\Transport\Sender;
 use InvalidArgumentException;
 use JsonException;
+use Psr\Clock\ClockInterface;
 use RuntimeException;
 
 test('failure manager retries decoded messages only after a successful send', function (): void {
@@ -412,3 +413,46 @@ test('telemetry exporter failures never change queue failure or handler outcomes
             static fn(): string => 'result',
         ))->toBe('result');
 });
+
+test('telemetry clock failures do not prevent publication or reservation settlement', function (bool $throws): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $telemetryClock = new class($throws) implements ClockInterface {
+        public function __construct(private readonly bool $throws) {}
+
+        /** @throws RuntimeException */
+        #[\Override]
+        public function now(): DateTimeImmutable
+        {
+            if ($this->throws) {
+                throw new RuntimeException('Telemetry clock unavailable.');
+            }
+
+            return new DateTimeImmutable('1969-12-31T23:59:59+00:00');
+        }
+    };
+    $telemetry = new class implements TelemetrySink {
+        /** @var list<string> */
+        public array $metrics = [];
+
+        #[\Override]
+        public function record(string $metric, float|int $value, array $attributes = []): void
+        {
+            $this->metrics[] = $metric;
+        }
+    };
+    $inner = new InMemoryTransport($clock);
+    $transport = new ObservedTransport($inner, $telemetry, $telemetryClock, 'memory');
+    $sent = $transport->send(new Envelope(new TestCommand('safe')), 'work');
+    expect($sent->last(EnqueuedAtStamp::class))->toBeNull();
+
+    $inner->send(new Envelope(new TestCommand('stamped'), [new EnqueuedAtStamp(1)]), 'work');
+    $reservations = [...$transport->receive('work', 2)];
+    expect($reservations)->toHaveCount(2);
+    foreach ($reservations as $reservation) {
+        $transport->acknowledge($reservation);
+    }
+
+    expect($transport->size('work'))->toBe(0)
+        ->and($telemetry->metrics)->toContain('queue.enqueued', 'queue.received', 'queue.acknowledged')
+        ->and($telemetry->metrics)->not->toContain('queue.age_ms');
+})->with([false, true]);
