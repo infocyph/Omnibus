@@ -67,7 +67,14 @@ Compose the execution scope, transport, and failure store together:
 Successful handling persists ``handled`` before acknowledgement.
 ``WorkflowTransport`` then acknowledges and finalizes ``handled`` to
 ``succeeded``. This ordering makes an ambiguous acknowledgement recoverable:
-a redelivery skips business code and retries settlement.
+if the provider did not accept the acknowledgement, a redelivery skips business
+code and retries settlement. If the provider accepted it but the response was
+lost (or finalization subsequently failed), there may be no redelivery. Only
+after independently confirming that acknowledgement succeeded, recover the
+persisted handled envelope and call ``WorkflowCoordinator::succeed($envelope)``.
+This idempotently finalizes the item and advances the workflow without invoking
+the handler or repeating the provider acknowledgement. A queue size or an empty
+receive alone does not establish that a specific receipt was acknowledged.
 
 When ``DBLayerTransport`` and ``DBLayerWorkflowStore`` share the exact DBLayer
 connection, acknowledgement plus workflow finalization runs in one database
@@ -113,7 +120,8 @@ Recovery
 
 After a coordinator crash, wait for dispatch claims to expire and call
 ``dispatchPending($workflowId)``. After an ambiguous queue settlement, redeliver
-or explicitly reconcile the ``handled`` item through the workflow transport.
+or reconcile a confirmed acknowledgement with ``WorkflowCoordinator::succeed()``
+as described above.
 Generic ``FailureManager::retry()`` refuses ``ChainStamp`` and ``BatchStamp``;
 workflow recovery must preserve store state and claim semantics.
 

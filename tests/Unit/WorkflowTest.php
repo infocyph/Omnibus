@@ -250,13 +250,16 @@ test('workflow transition facts are explicit and idempotent', function (): void 
         ->and($duplicate->completedNow)->toBeFalse();
 });
 
-test('handled redelivery reconciles an acknowledgement failure without rerunning business code', function (): void {
+test('handled settlement recovers before or after provider acknowledgement without rerunning business code', function (bool $acknowledged): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $inner = new InMemoryTransport($clock);
-    $flaky = new class($inner) implements Transport {
+    $flaky = new class($inner, $acknowledged) implements Transport {
         private bool $failAcknowledgement = true;
 
-        public function __construct(private readonly InMemoryTransport $inner) {}
+        public function __construct(
+            private readonly InMemoryTransport $inner,
+            private readonly bool $acknowledged,
+        ) {}
 
         /**
          * @throws \RuntimeException
@@ -267,6 +270,9 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
         {
             if ($this->failAcknowledgement) {
                 $this->failAcknowledgement = false;
+                if ($this->acknowledged) {
+                    $this->inner->acknowledge($reservation);
+                }
 
                 throw new RuntimeException('Acknowledgement unavailable.');
             }
@@ -333,19 +339,27 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
     $scope->run($first->envelope(), static function () use (&$executions): void {
         $executions++;
     });
-    expect(fn() => $transport->acknowledge($first))->toThrow(RuntimeException::class);
+    expect(fn() => $transport->acknowledge($first))->toThrow(RuntimeException::class)
+        ->and($store->find($id)?->succeeded)->toBe(0);
 
     $clock->advance('+2 seconds');
-    $redelivery = [...$transport->receive('work')][0];
-    $scope->run($redelivery->envelope(), static function () use (&$executions): void {
-        $executions++;
-    });
-    $transport->acknowledge($redelivery);
+    if ($acknowledged) {
+        // The fixture independently knows the provider applied the acknowledgement.
+        expect([...$transport->receive('work')])->toBe([]);
+        $coordinator->succeed($first->envelope());
+        $coordinator->succeed($first->envelope());
+    } else {
+        $redelivery = [...$transport->receive('work')][0];
+        $scope->run($redelivery->envelope(), static function () use (&$executions): void {
+            $executions++;
+        });
+        $transport->acknowledge($redelivery);
+    }
 
     expect($executions)->toBe(1)
         ->and($store->find($id)?->status)->toBe(WorkflowStatus::Completed)
         ->and($transport->size('work'))->toBe(0);
-});
+})->with([false, true]);
 
 test('workflow eligibility is checked before a missing handler is resolved', function (string $terminal): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
