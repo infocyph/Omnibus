@@ -123,12 +123,10 @@ final class RunwireBinding
             return null;
         }
 
-        $remaining = array_values(array_filter([
-            $context['request']?->cancellation->deadline()->remainingSeconds(),
-            $context['scope']?->cancellation()->deadline()->remainingSeconds(),
-        ], static fn(?float $seconds): bool => $seconds !== null));
+        $request = $context['request']?->cancellation->deadline()->remainingSeconds();
+        $scope = $context['scope']?->cancellation()->deadline()->remainingSeconds();
 
-        return $remaining === [] ? null : min($remaining);
+        return $request === null ? $scope : ($scope === null ? $request : min($request, $scope));
     }
 
     public function request(): ?RequestContext

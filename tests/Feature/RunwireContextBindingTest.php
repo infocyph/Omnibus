@@ -33,6 +33,7 @@ use Infocyph\Runwire\Coroutine\CoroutineScope;
 use Infocyph\Runwire\RequestContext;
 use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
+use Infocyph\Runwire\Runtime\RequestExecutionPolicy;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
 use LogicException;
@@ -664,5 +665,32 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     } finally {
         $one->complete();
         $two->complete();
+    }
+});
+
+test('Runwire binding reports the earliest available deadline without retaining it', function (): void {
+    $binding = new RunwireBinding();
+    $runtime = omnibusRunwireRuntime(coroutines: true);
+    $request = RequestContext::create($runtime, new RequestExecutionPolicy(maxExecutionSeconds: 120.0));
+    $shorter = RequestContext::create($runtime, new RequestExecutionPolicy(maxExecutionSeconds: 60.0));
+
+    try {
+        expect($binding->remainingSeconds())->toBeNull()
+            ->and($binding->withRunwire($runtime, $binding->remainingSeconds(...)))->toBeNull();
+
+        $remaining = $binding->withRunwire($runtime, $binding->remainingSeconds(...), $request);
+        expect($remaining)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(120.0);
+
+        (new CoroutineRuntime())->runRequest($shorter, static function (CoroutineScope $scope) use ($binding, $runtime, $request): void {
+            $scopeOnly = $binding->withRunwire($runtime, $binding->remainingSeconds(...), scope: $scope);
+            $both = $binding->withRunwire($runtime, $binding->remainingSeconds(...), $request, $scope);
+
+            expect($scopeOnly)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(60.0)
+                ->and($both)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(60.0);
+        });
+        expect($binding->remainingSeconds())->toBeNull();
+    } finally {
+        $shorter->complete();
+        $request->complete();
     }
 });
