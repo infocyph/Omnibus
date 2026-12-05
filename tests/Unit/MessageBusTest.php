@@ -153,3 +153,18 @@ test('equivalent interface mappings resolve without constructing a match collect
         ->and($handlers->for($message))->toBe($handler)
         ->and((new RouteMap(default: $default))->for($message))->toBe($default);
 });
+
+test('removing envelope stamps allocates only when a matching stamp exists', function (): void {
+    $identity = new MessageIdStamp('stable');
+    $delay = new DelayStamp(1.0);
+    $route = new RouteStamp('sync', 'default');
+    $handled = new HandledStamp('result');
+    $original = new Envelope(new TestCommand('immutable'), [$identity, $route, $delay, $handled]);
+    $filtered = $original->without(RouteStamp::class, HandledStamp::class);
+
+    expect($original->without())->toBe($original)
+        ->and($filtered->without(RouteStamp::class))->toBe($filtered)
+        ->and($filtered->stamps())->toBe([$identity, $delay])
+        ->and($original->stamps())->toBe([$identity, $route, $delay, $handled])
+        ->and($filtered->message)->toBe($original->message);
+});

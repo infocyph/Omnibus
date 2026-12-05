@@ -89,20 +89,21 @@ final readonly class Envelope
             self::assertStampType($type);
         }
 
-        $removed = false;
-        $retained = [];
-        foreach ($this->stamps as $stamp) {
+        $retained = null;
+        foreach ($this->stamps as $index => $stamp) {
             foreach ($types as $type) {
                 if ($stamp instanceof $type) {
-                    $removed = true;
+                    $retained ??= array_slice($this->stamps, 0, $index);
 
                     continue 2;
                 }
             }
-            $retained[] = $stamp;
+            if ($retained !== null) {
+                $retained[] = $stamp;
+            }
         }
 
-        return $removed ? new self($this->message, $retained) : $this;
+        return $retained === null ? $this : new self($this->message, $retained);
     }
 
     /**
