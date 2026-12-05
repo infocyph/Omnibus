@@ -26,8 +26,10 @@ final class FailureInput
         $reason = str_replace("\0", "\u{FFFD}", substr($reason, 0, self::MAX_REASON_BYTES));
         if (preg_match('//u', $reason) !== 1) {
             try {
-                $decoded = json_decode(json_encode($reason, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
-                $reason = is_string($decoded) ? $decoded : '[Unrepresentable failure reason]';
+                $reason = self::decodedReason(json_decode(
+                    json_encode($reason, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
+                    flags: JSON_THROW_ON_ERROR,
+                ));
             } catch (\JsonException) {
                 return '[Unrepresentable failure reason]';
             }
@@ -40,5 +42,10 @@ final class FailureInput
         }
 
         return $reason;
+    }
+
+    private static function decodedReason(mixed $value): string
+    {
+        return is_string($value) ? $value : '[Unrepresentable failure reason]';
     }
 }
