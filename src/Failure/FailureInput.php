@@ -44,6 +44,17 @@ final class FailureInput
         return $reason;
     }
 
+    public static function className(string $class): string
+    {
+        // Anonymous class names include a NUL-delimited source path and process-local suffix.
+        $anonymous = strpos($class, "@anonymous\0");
+        if ($anonymous !== false) {
+            $class = substr($class, 0, $anonymous + strlen('@anonymous'));
+        }
+
+        return self::reason($class);
+    }
+
     private static function decodedReason(mixed $value): string
     {
         return is_string($value) ? $value : '[Unrepresentable failure reason]';

@@ -11,6 +11,8 @@ final readonly class FailedMessage
 {
     public string $reason;
 
+    public string $failureClass;
+
     /**
      * @throws \InvalidArgumentException
      */
@@ -21,10 +23,11 @@ final readonly class FailedMessage
         public ?string $payload,
         public int $attempt,
         public \DateTimeImmutable $failedAt,
-        public string $failureClass,
+        string $failureClass,
         string $reason,
         public bool $payloadTruncated,
     ) {
+        $failureClass = FailureInput::className($failureClass);
         if (
             $id === ''
             || strlen($id) > 191
@@ -37,6 +40,7 @@ final readonly class FailedMessage
             throw new \InvalidArgumentException('A failed message requires one decoded envelope or raw payload.');
         }
         QueueName::assert($queue);
+        $this->failureClass = $failureClass;
         $this->reason = FailureInput::reason($reason);
     }
 

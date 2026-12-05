@@ -218,7 +218,7 @@ if ($omnibusServiceDrivers !== []) {
                 $rawPayload,
                 1,
                 $clock->now(),
-                JsonException::class,
+                (new class extends \RuntimeException {})::class,
                 "binary\xFF\0payload",
             ));
             $workflows = new DBLayerWorkflowStore(
@@ -267,6 +267,7 @@ if ($omnibusServiceDrivers !== []) {
                 ->and($reservation->envelope()->message)->toEqual(new TestCommand($driver))
                 ->and($transport->size('work'))->toBe(0)
                 ->and($failures->find('binary-failure')?->payload)->toBe($rawPayload)
+                ->and($failures->find('binary-failure')?->failureClass)->toBe(\RuntimeException::class . '@anonymous')
                 ->and($failures->find('binary-failure')?->reason)->toBe("binary\u{FFFD}\u{FFFD}payload")
                 ->and($transition->state->succeeded)->toBe(1);
         } finally {

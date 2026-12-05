@@ -480,3 +480,21 @@ test('failure reasons remain valid bounded database text without modifying raw p
         ->and(strlen($long->reason))->toBeLessThanOrEqual(16_384)
         ->and($long->reason)->toStartWith(str_repeat('é', 8_191));
 });
+
+test('anonymous failure classes omit runtime-specific source paths', function (): void {
+    $exception = new class('failure') extends RuntimeException {};
+    $decode = DecodeFailure::fromThrowable('raw', $exception);
+    $failure = FailedMessage::undecodable(
+        'anonymous-class',
+        'work',
+        'raw',
+        1,
+        new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+        $exception::class,
+        $exception->getMessage(),
+    );
+    expect($decode->failureClass)->toBe(RuntimeException::class . '@anonymous')
+        ->and($failure->failureClass)->toBe($decode->failureClass)
+        ->and($failure->reason)->toBe('failure')
+        ->and($failure->payload)->toBe('raw');
+});

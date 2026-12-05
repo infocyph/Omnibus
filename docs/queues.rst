@@ -64,7 +64,8 @@ without ASCII controls; unsafe provider receipts become
 ``receipt-<sha256(queue NUL receipt)>``. Diagnostic reasons replace NUL and invalid UTF-8 bytes with the Unicode replacement
 character and retain valid UTF-8 at the byte limit, so malformed exception text
 cannot prevent persistence in text-only databases. Raw payload bytes are not
-changed. Decode and handler failure reasons share
+changed. Anonymous exception class labels omit the runtime-specific source path
+and suffix; diagnostic class labels also normalize malformed text. Decode and handler failure reasons share
 the same 16384-byte bound.
 
 Failure management

@@ -12,6 +12,8 @@ final readonly class DecodeFailure
 
     public string $reason;
 
+    public string $failureClass;
+
     public bool $truncated;
 
     /**
@@ -19,7 +21,7 @@ final readonly class DecodeFailure
      */
     public function __construct(
         string $payload,
-        public string $failureClass,
+        string $failureClass,
         string $reason,
         int $maximumPayloadBytes = 262_144,
     ) {
@@ -31,6 +33,7 @@ final readonly class DecodeFailure
         $this->payload = $this->truncated
             ? substr($payload, 0, $maximumPayloadBytes)
             : $payload;
+        $this->failureClass = FailureInput::className($failureClass);
         $this->reason = FailureInput::reason($reason);
     }
 
