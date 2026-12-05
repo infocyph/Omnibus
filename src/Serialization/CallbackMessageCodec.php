@@ -121,6 +121,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
             );
         }
 
+        /** @var array<string, mixed> $payload Every key was checked above. */
         return $payload;
     }
 }

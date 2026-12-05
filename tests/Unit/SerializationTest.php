@@ -359,6 +359,7 @@ test('custom message codecs cannot bypass the JSON value boundary', function ():
             return 'custom';
         }
 
+        /** @throws UnexpectedValueException */
         #[\Override]
         public function decode(array $payload): object
         {

@@ -24,6 +24,7 @@ final class JsonValue
         }
 
         $list = array_is_list($value);
+        /** @var mixed $item */
         foreach ($value as $key => $item) {
             if (!$list && !is_string($key)) {
                 throw new \UnexpectedValueException('JSON payload maps must use string keys.');
