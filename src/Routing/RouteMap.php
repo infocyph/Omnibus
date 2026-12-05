@@ -25,6 +25,10 @@ final class RouteMap
      */
     public function for(object $message): Route
     {
+        if ($this->routes === []) {
+            return $this->default;
+        }
+
         $class = $message::class;
         if (isset($this->resolved[$class])) {
             return $this->resolved[$class];
@@ -39,18 +43,23 @@ final class RouteMap
             }
         }
 
-        $matched = $this->interfaceRoutes($message);
-        if ($matched !== []) {
-            $route = $matched[array_key_first($matched)];
-            foreach ($matched as $candidate) {
-                if ($candidate != $route) {
-                    throw new AmbiguousRoute(sprintf(
-                        'Multiple mapped interfaces provide conflicting routes for "%s".',
-                        $class,
-                    ));
-                }
+        $route = null;
+        $interfaces = class_implements($message);
+        sort($interfaces);
+        foreach ($interfaces as $type) {
+            $candidate = $this->routes[$type] ?? null;
+            if ($candidate === null) {
+                continue;
             }
-
+            if ($route !== null && $candidate != $route) {
+                throw new AmbiguousRoute(sprintf(
+                    'Multiple mapped interfaces provide conflicting routes for "%s".',
+                    $class,
+                ));
+            }
+            $route ??= $candidate;
+        }
+        if ($route !== null) {
             return $this->resolved[$class] = $route;
         }
 
@@ -69,20 +78,5 @@ final class RouteMap
         ) {
             throw new \InvalidArgumentException('Route mappings require loadable types and Route values.');
         }
-    }
-
-    /** @return array<class-string, Route> */
-    private function interfaceRoutes(object $message): array
-    {
-        $matched = [];
-        $interfaces = class_implements($message);
-        sort($interfaces);
-        foreach ($interfaces as $type) {
-            if (isset($this->routes[$type])) {
-                $matched[$type] = $this->routes[$type];
-            }
-        }
-
-        return $matched;
     }
 }

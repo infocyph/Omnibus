@@ -132,3 +132,24 @@ test('dispatch appends generated stamps in order without mutating the original e
         ->and($sent->last(DelayStamp::class)?->seconds)->toBe(30.0)
         ->and($sender->count())->toBe(1);
 });
+
+test('equivalent interface mappings resolve without constructing a match collection', function (): void {
+    $message = new class implements FirstMessageContract, SecondMessageContract {};
+    $first = new Route('same');
+    $second = new Route('same');
+    $handler = static fn(): string => 'same';
+    $routes = new RouteMap([
+        SecondMessageContract::class => $second,
+        FirstMessageContract::class => $first,
+    ]);
+    $handlers = new HandlerMap([
+        SecondMessageContract::class => $handler,
+        FirstMessageContract::class => $handler,
+    ]);
+    $default = new Route('default');
+
+    expect($routes->for($message))->toBe($first)
+        ->and($routes->for($message))->toBe($first)
+        ->and($handlers->for($message))->toBe($handler)
+        ->and((new RouteMap(default: $default))->for($message))->toBe($default);
+});

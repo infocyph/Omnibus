@@ -26,6 +26,10 @@ final class ListenerMap implements ListenerProviderInterface
     #[\Override]
     public function getListenersForEvent(object $event): iterable
     {
+        if ($this->listeners === []) {
+            return [];
+        }
+
         $class = $event::class;
         if (isset($this->resolved[$class])) {
             return $this->resolved[$class];
