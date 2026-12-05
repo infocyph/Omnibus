@@ -43,6 +43,12 @@ final class RouteMap
             }
         }
 
+        return $this->resolved[$class] = $this->interfaceRoute($message);
+    }
+
+    /** @throws AmbiguousRoute */
+    private function interfaceRoute(object $message): Route
+    {
         $route = null;
         $interfaces = class_implements($message);
         sort($interfaces);
@@ -54,16 +60,12 @@ final class RouteMap
             if ($route !== null && $candidate != $route) {
                 throw new AmbiguousRoute(sprintf(
                     'Multiple mapped interfaces provide conflicting routes for "%s".',
-                    $class,
+                    $message::class,
                 ));
             }
             $route ??= $candidate;
         }
-        if ($route !== null) {
-            return $this->resolved[$class] = $route;
-        }
-
-        return $this->resolved[$class] = $this->default;
+        return $route ?? $this->default;
     }
 
     /**

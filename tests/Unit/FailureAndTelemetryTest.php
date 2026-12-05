@@ -528,6 +528,7 @@ test('execution metrics omit anonymous class source paths and process-local suff
         #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
+            unset($value);
             $this->attributes[$metric] = $attributes;
         }
     };
@@ -535,7 +536,7 @@ test('execution metrics omit anonymous class source paths and process-local suff
     $message = new class {};
     $failure = new class('handler failed') extends RuntimeException {};
 
-    expect(fn() => $scope->run(new Envelope($message), static fn() => throw $failure))
+    expect(fn(): mixed => $scope->run(new Envelope($message), static fn(): never => throw $failure))
         ->toThrow(RuntimeException::class, 'handler failed')
         ->and($sink->attributes['queue.processing.failed'])->toBe([
             'message' => 'class@anonymous',

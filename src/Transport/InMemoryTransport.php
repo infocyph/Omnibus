@@ -51,17 +51,7 @@ final class InMemoryTransport implements Transport
     #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
-        QueueName::assert($queue);
-        if (
-            $limit < 1
-            || $limit > 1_000
-            || !is_finite($visibilitySeconds)
-            || $visibilitySeconds <= 0.0
-        ) {
-            throw new \InvalidArgumentException(
-                'Receive limit must be between 1 and 1000 and visibility timeout must be positive.',
-            );
-        }
+        self::validateReceive($queue, $limit, $visibilitySeconds);
 
         $now = $this->timestamp();
         $this->restoreExpired($now);
@@ -197,6 +187,22 @@ final class InMemoryTransport implements Transport
         unset($this->reserved[$reservation->receipt]);
 
         return $item;
+    }
+
+    /** @throws \InvalidArgumentException */
+    private static function validateReceive(string $queue, int $limit, float $visibilitySeconds): void
+    {
+        QueueName::assert($queue);
+        if (
+            $limit < 1
+            || $limit > 1_000
+            || !is_finite($visibilitySeconds)
+            || $visibilitySeconds <= 0.0
+        ) {
+            throw new \InvalidArgumentException(
+                'Receive limit must be between 1 and 1000 and visibility timeout must be positive.',
+            );
+        }
     }
 
     private function restoreExpired(float $now): void
