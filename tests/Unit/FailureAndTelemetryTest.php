@@ -456,3 +456,27 @@ test('telemetry clock failures do not prevent publication or reservation settlem
         ->and($telemetry->metrics)->toContain('queue.enqueued:1:2', 'queue.received:2:2', 'queue.acknowledged:1:2')
         ->and(array_filter($telemetry->metrics, static fn(string $metric): bool => str_starts_with($metric, 'queue.age_ms:')))->toBe([]);
 })->with([false, true]);
+
+test('failure reasons remain valid bounded database text without modifying raw payloads', function (): void {
+    $reason = "invalid\xFF\0reason";
+    $payload = "\x00\xFFraw";
+    $decode = new DecodeFailure($payload, JsonException::class, $reason);
+    $failure = FailedMessage::undecodable(
+        'invalid-reason',
+        'work',
+        $payload,
+        1,
+        new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+        JsonException::class,
+        $reason,
+    );
+    expect($decode->reason)->toBe("invalid\u{FFFD}\u{FFFD}reason")
+        ->and($failure->reason)->toBe($decode->reason)
+        ->and($failure->payload)->toBe($payload)
+        ->and($decode->payload)->toBe($payload);
+
+    $long = new DecodeFailure($payload, JsonException::class, str_repeat('é', 8_191) . '€');
+    expect(preg_match('//u', $long->reason))->toBe(1)
+        ->and(strlen($long->reason))->toBeLessThanOrEqual(16_384)
+        ->and($long->reason)->toStartWith(str_repeat('é', 8_191));
+});

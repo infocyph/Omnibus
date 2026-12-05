@@ -61,7 +61,10 @@ poison reservations. The consumer stores the bounded raw payload and decode
 error, then rejects it. Poison work is not returned to the ready queue.
 Poison and unstamped terminal failure IDs use a direct 1..191-byte identifier
 without ASCII controls; unsafe provider receipts become
-``receipt-<sha256(queue NUL receipt)>``. Decode and handler failure reasons share
+``receipt-<sha256(queue NUL receipt)>``. Diagnostic reasons replace NUL and invalid UTF-8 bytes with the Unicode replacement
+character and retain valid UTF-8 at the byte limit, so malformed exception text
+cannot prevent persistence in text-only databases. Raw payload bytes are not
+changed. Decode and handler failure reasons share
 the same 16384-byte bound.
 
 Failure management
