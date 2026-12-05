@@ -28,8 +28,7 @@ jobs:
         id: resolve
         shell: bash
         env:
-          # Temporary cross-PR dependency for Omnibus #21; remove after laboratory #3 merges.
-          LABORATORY_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 21 && 'refs/heads/fix/omnibus-native-broker-qualification' || 'refs/heads/main' }}
+          LABORATORY_REF: refs/heads/main
         run: |
           set -euo pipefail
           result="$(git ls-remote --exit-code https://github.com/infocyph/infbyte-app-experiment.git "$LABORATORY_REF")"
