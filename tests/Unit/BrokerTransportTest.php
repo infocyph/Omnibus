@@ -106,6 +106,9 @@ test('broker delivery enforces the reservation receipt bound', function (): void
 });
 
 test('broker uncertainty propagates without automatic publication or settlement replay', function (string $operation): void {
+    if (PHP_SAPI !== 'cli') {
+        throw new RuntimeException('Broker fixture requires the CLI test runner.');
+    }
     $backend = $this->createMock(BrokerBackend::class);
     $backend->method('capabilities')->willReturn(new BrokerCapabilities(true, true, false, 10));
     $failure = new RuntimeException('Provider outcome is unknown.');
