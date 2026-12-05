@@ -247,19 +247,18 @@ test('JSON codec rejects cyclic payloads, malformed UTF-8 and nonfinite values b
     $cycle = [];
     $cycle['again'] = &$cycle;
     $invalidUtf8 = "\xB1";
-    /** @param array<string, mixed> $data */
-    $codec = static fn(array $data): CallbackMessageCodec => new CallbackMessageCodec(
+    $codec = static fn(mixed $value, string $key = 'value'): CallbackMessageCodec => new CallbackMessageCodec(
         'adversarial',
         TestCommand::class,
-        static fn(TestCommand $message): array => $data + ['message' => $message->value],
+        static fn(TestCommand $message): array => [$key => $value, 'message' => $message->value],
         static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message', 'decoded')),
     );
 
-    expect(fn() => $codec(['cycle' => $cycle])->encode(new TestCommand('cycle')))
+    expect(fn() => $codec($cycle, 'cycle')->encode(new TestCommand('cycle')))
         ->toThrow(UnexpectedValueException::class)
-        ->and(fn() => $codec(['value' => $invalidUtf8])->encode(new TestCommand('utf8')))
+        ->and(fn() => $codec($invalidUtf8)->encode(new TestCommand('utf8')))
         ->toThrow(UnexpectedValueException::class)
-        ->and(fn() => $codec(['value' => INF])->encode(new TestCommand('infinite')))
+        ->and(fn() => $codec(INF)->encode(new TestCommand('infinite')))
         ->toThrow(UnexpectedValueException::class);
 });
 
