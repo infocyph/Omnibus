@@ -104,13 +104,19 @@ function httpRequest(string $url): array
         }
     }
 
-    $decoded = is_string($body) ? json_decode($body, true) : null;
+    $decoded = benchmarkResponseBody(is_string($body) ? json_decode($body, true) : null);
 
     return [
         'status' => $status,
         'latency' => (hrtime(true) - $started) / 1_000_000,
-        'body' => is_array($decoded) ? $decoded : null,
+        'body' => $decoded,
     ];
+}
+
+/** @return array<array-key, mixed>|null */
+function benchmarkResponseBody(mixed $value): ?array
+{
+    return is_array($value) ? $value : null;
 }
 
 /**
@@ -278,14 +284,14 @@ function readBenchmarkClient($process, array $pipes): array
         || $successful + $timeouts > $attempted || count($samples) !== $attempted) {
         throw new RuntimeException('Inconsistent benchmark client counters or latency samples.');
     }
-    $latencies = [];
-    foreach ($samples as $sample) {
+    $latencies = array_values(array_map(static function (mixed $sample): float {
         $latency = benchmarkHostNumber($sample);
         if ($latency < 0.0) {
             throw new RuntimeException('Negative benchmark client latency.');
         }
-        $latencies[] = $latency;
-    }
+
+        return $latency;
+    }, $samples));
 
     return ['attempted' => $attempted, 'successful' => $successful, 'timeouts' => $timeouts, 'latencies' => $latencies];
 }
