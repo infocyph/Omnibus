@@ -7,9 +7,13 @@ namespace Infocyph\Omnibus\Tests\Unit;
 use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\ConsumerResult;
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
+use Infocyph\Omnibus\Failure\FailureInput;
+use Infocyph\Omnibus\Integration\Broker\BrokerDelivery;
 use Infocyph\Omnibus\Internal\Time;
 use Infocyph\Omnibus\Routing\Route;
+use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Reservation;
@@ -22,7 +26,7 @@ use RuntimeException;
 test('queue names are bounded consistently at public boundaries', function (): void {
     QueueName::assert('billing.high-priority');
 
-    foreach (['', str_repeat('q', 192), "queue\nname"] as $invalid) {
+    foreach (['', str_repeat('q', 192), "queue\nname", "queue\xFF"] as $invalid) {
         expect(fn() => QueueName::assert($invalid))->toThrow(InvalidArgumentException::class);
         expect(fn() => new Route('sync', $invalid))->toThrow(InvalidArgumentException::class);
     }
@@ -111,4 +115,31 @@ test('receipt encoding and decoding enforce the same component and wire bounds',
     $oversizedComponent = rtrim(strtr(base64_encode(json_encode([str_repeat('i', 513), 'token'], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
     expect(fn() => ReservationReceipt::decode($oversizedComponent))
         ->toThrow(\Infocyph\Omnibus\Transport\InvalidReservation::class);
+});
+
+test('text identities reject malformed UTF-8 without changing opaque receipt bytes', function (): void {
+    $id = 'message-é';
+    $queue = 'queue-é';
+    $receipt = "\xFF\0receipt";
+    $payload = 'raw';
+    $invalid = "message-\xFF";
+    $failure = new DecodeFailure($payload, RuntimeException::class, 'reason');
+    QueueName::assert($queue);
+    expect((new MessageIdStamp($id))->id)->toBe($id)
+        ->and((new BrokerDelivery($receipt, $id, $payload, 1))->receipt)->toBe($receipt)
+        ->and(Reservation::undecodable($receipt, $queue, $failure, 1, $id)->messageId)->toBe($id)
+        ->and(FailureInput::id($id, $queue, $receipt))->toBe($id)
+        ->and(FailureInput::id($invalid, $queue, $receipt))->toBe('receipt-' . hash('sha256', $queue . "\0" . $receipt))
+        ->and(fn() => new MessageIdStamp($invalid))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new BrokerDelivery($receipt, $invalid, $payload, 1))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => Reservation::undecodable($receipt, $queue, $failure, 1, $invalid))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => FailedMessage::undecodable(
+            $invalid,
+            $queue,
+            $payload,
+            1,
+            new DateTimeImmutable(),
+            RuntimeException::class,
+            'reason',
+        ))->toThrow(InvalidArgumentException::class);
 });

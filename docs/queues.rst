@@ -8,6 +8,9 @@ Delivery lifecycle
 Receivers reserve messages for a bounded visibility period and return
 ``Reservation`` objects. Every reservation exposes its logical message ID
 separately from the encoded envelope, including when payload decoding fails.
+Queue names and logical message IDs are bounded UTF-8 text without ASCII
+control characters; malformed text is rejected rather than silently rewritten.
+Opaque provider receipt bytes remain unchanged.
 
 ``Consumer`` applies this order:
 
@@ -60,7 +63,7 @@ Malformed JSON, oversized payloads, unknown aliases, and codec failures become
 poison reservations. The consumer stores the bounded raw payload and decode
 error, then rejects it. Poison work is not returned to the ready queue.
 Poison and unstamped terminal failure IDs use a direct 1..191-byte identifier
-without ASCII controls; unsafe provider receipts become
+in valid UTF-8 without ASCII controls; unsafe provider receipts become
 ``receipt-<sha256(queue NUL receipt)>``. Diagnostic reasons replace NUL and invalid UTF-8 bytes with the Unicode replacement
 character and retain valid UTF-8 at the byte limit, so malformed exception text
 cannot prevent persistence in text-only databases. Raw payload bytes are not

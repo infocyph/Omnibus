@@ -24,7 +24,7 @@ final class FailureInput
         if (
             $candidate !== ''
             && strlen($candidate) <= 191
-            && preg_match('/[\x00-\x1F\x7F]/D', $candidate) !== 1
+            && preg_match('/[\x00-\x1F\x7F]/u', $candidate) === 0
         ) {
             return $candidate;
         }
