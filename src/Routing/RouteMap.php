@@ -46,6 +46,20 @@ final class RouteMap
         return $this->resolved[$class] = $this->interfaceRoute($message);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
+    private static function validateMapping(mixed $type, mixed $route): void
+    {
+        if (
+            !is_string($type)
+            || (!class_exists($type) && !interface_exists($type))
+            || !$route instanceof Route
+        ) {
+            throw new \InvalidArgumentException('Route mappings require loadable types and Route values.');
+        }
+    }
+
     /** @throws AmbiguousRoute */
     private function interfaceRoute(object $message): Route
     {
@@ -65,20 +79,7 @@ final class RouteMap
             }
             $route ??= $candidate;
         }
-        return $route ?? $this->default;
-    }
 
-    /**
-     * @throws \InvalidArgumentException
-     */
-    private static function validateMapping(mixed $type, mixed $route): void
-    {
-        if (
-            !is_string($type)
-            || (!class_exists($type) && !interface_exists($type))
-            || !$route instanceof Route
-        ) {
-            throw new \InvalidArgumentException('Route mappings require loadable types and Route values.');
-        }
+        return $route ?? $this->default;
     }
 }
