@@ -66,6 +66,7 @@ jobs:
           - {scenario: ecosystem-amqp-quorum-minority-leader-publish, package: published}
           - {scenario: ecosystem-amqp-quorum-minority-leader-receive, package: published}
           - {scenario: ecosystem-amqp-quorum-minority-follower-publish, package: published}
+          - {scenario: ecosystem-amqp-quorum-minority-follower-receive, package: published}
     services:
       postgres:
         image: postgres:17
