@@ -4,7 +4,9 @@ Chains, batches, and reconciliation
 ``WorkflowCoordinator`` accepts message objects or envelopes, never closures.
 Every durable workflow message needs an explicit serializer codec. Chains and
 batches contain between 1 and 1000 items; collection stops and throws when an
-iterable yields item 1001.
+iterable yields item 1001. The database store serializes and inserts at most
+100 items per chunk (or fewer under the effective bind budget), while all
+chunks and the workflow header remain in one transaction.
 
 Item lifecycle
 --------------

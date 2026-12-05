@@ -910,3 +910,19 @@ test('database decode cancellation leaves the reservation recoverable after visi
     $transport->acknowledge($reservation);
     expect($transport->size('work'))->toBe(0);
 });
+
+test('DBLayer workflow creation rolls back earlier insert chunks after a later failure', function (): void {
+    [$connection, , , , $serializer] = omnibusDatabaseQueue(16);
+    $store = new DBLayerWorkflowStore($connection, $serializer);
+    $workflowId = 'chunk-rollback';
+    $envelope = new Envelope(new TestCommand('duplicate'), [new MessageIdStamp('chunk-duplicate')]);
+
+    expect(fn() => $store->createBatch($workflowId, [$envelope, $envelope], 'work'))
+        ->toThrow(TransactionException::class)
+        ->and($store->find($workflowId))->toBeNull()
+        ->and($store->findItemByMessageId('chunk-duplicate'))->toBeNull();
+
+    $store->createBatch($workflowId, [$envelope], 'work');
+    expect($store->find($workflowId)?->total)->toBe(1)
+        ->and($store->claimPending($workflowId))->toHaveCount(1);
+});

@@ -596,6 +596,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
                 "INSERT INTO {$this->workflows} (id, kind, workflow_status, total, succeeded, failed, cancelled) VALUES (?, ?, 'pending', ?, 0, 0, 0)",
                 [$id, $kind, count($envelopes)],
             );
+            $chunkSize = $connection->safeBatchSize(parametersPerRow: 10, requested: 100);
             $rows = [];
             foreach ($envelopes as $index => $envelope) {
                 $itemId = ULID::generateMonotonic();
@@ -619,8 +620,14 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
                     'dispatch_claim_until' => null,
                     'handled_at' => null,
                 ];
+                if (count($rows) >= $chunkSize) {
+                    $this->insertItems($connection, $rows);
+                    $rows = [];
+                }
             }
-            $this->insertItems($connection, $rows);
+            if ($rows !== []) {
+                $this->insertItems($connection, $rows);
+            }
         }, 3);
     }
 
@@ -695,16 +702,10 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
      */
     private function insertItems(Connection $connection, array $rows): void
     {
-        $chunkSize = $connection->safeBatchSize(
-            parametersPerRow: count($rows[0]),
-            requested: 100,
-        );
-        foreach (array_chunk($rows, $chunkSize) as $chunk) {
-            $builder = $connection->table($this->itemTable);
-            $compiled = $connection->getCompiler()->compile($builder->toInsertPayload($chunk));
-            if (!$connection->insert($compiled->sql, $compiled->bindings)) {
-                throw new \RuntimeException('DBLayer did not insert workflow items.');
-            }
+        $builder = $connection->table($this->itemTable);
+        $compiled = $connection->getCompiler()->compile($builder->toInsertPayload($rows));
+        if (!$connection->insert($compiled->sql, $compiled->bindings)) {
+            throw new \RuntimeException('DBLayer did not insert workflow items.');
         }
     }
 
