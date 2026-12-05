@@ -99,7 +99,8 @@ test('broker delivery identity is authoritative and conflicting payloads become 
 })->with(['amqp', 'sqs']);
 
 test('broker delivery enforces the reservation receipt bound', function (): void {
-    expect(new BrokerDelivery(str_repeat('r', 4_096), 'id', '{}', 1))->toBeInstanceOf(BrokerDelivery::class)
+    $receipt = str_repeat('r', 4_096);
+    expect((new BrokerDelivery($receipt, 'id', '{}', 1))->receipt)->toBe($receipt)
         ->and(fn() => new BrokerDelivery(str_repeat('r', 4_097), 'id', '{}', 1))
         ->toThrow(InvalidArgumentException::class);
 });
@@ -120,13 +121,22 @@ test('broker uncertainty propagates without automatic publication or settlement 
     $reservation = Reservation::decoded('opaque-receipt', 'work', $envelope, 2, 'stable-uncertain');
 
     try {
-        match ($operation) {
-            'send' => $transport->send($envelope, 'work'),
-            'acknowledge' => $transport->acknowledge($reservation),
-            'release' => $transport->release($reservation, 1.0),
-            'reject' => $transport->reject($reservation),
-            default => throw new InvalidArgumentException('Unknown operation.'),
-        };
+        switch ($operation) {
+            case 'send':
+                $transport->send($envelope, 'work');
+                break;
+            case 'acknowledge':
+                $transport->acknowledge($reservation);
+                break;
+            case 'release':
+                $transport->release($reservation, 1.0);
+                break;
+            case 'reject':
+                $transport->reject($reservation);
+                break;
+            default:
+                throw new InvalidArgumentException('Unknown operation.');
+        }
     } catch (RuntimeException $caught) {
         expect($caught)->toBe($failure);
 
