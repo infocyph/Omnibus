@@ -17,10 +17,10 @@ final readonly class Channel
         if (
             $name === ''
             || strlen($name) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $name) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $name) !== 0
         ) {
             throw new \InvalidArgumentException(
-                'Channel names must contain between 1 and 200 bytes without control characters.',
+                'Channel names must contain between 1 and 200 UTF-8 bytes without ASCII control characters.',
             );
         }
         if ($presence && !$private) {

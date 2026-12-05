@@ -13,6 +13,7 @@ use Infocyph\Omnibus\Scheduling\ScheduledMessageDispatcher;
 use Infocyph\Omnibus\Testing\RecordingSender;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\TransportRegistry;
+use InvalidArgumentException;
 
 test('scheduled dispatch resolves an explicit factory key through the normal bus', function (): void {
     $sender = new RecordingSender();
@@ -35,4 +36,15 @@ test('scheduled dispatch resolves an explicit factory key through the normal bus
 test('unknown scheduled message keys fail explicitly', function (): void {
     expect(fn() => (new MessageFactoryMap([]))->create('missing'))
         ->toThrow(MessageFactoryNotFound::class);
+});
+
+test('scheduled factory keys require valid UTF-8 without ASCII control characters', function (): void {
+    $factory = static fn(): TestCommand => new TestCommand('valid');
+
+    expect(fn() => new MessageFactoryMap(["invalid\xFF" => $factory]))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new MessageFactoryMap(["invalid\n" => $factory]))
+        ->toThrow(InvalidArgumentException::class)
+        ->and((new MessageFactoryMap(['rapport-é' => $factory]))->create('rapport-é'))
+        ->toEqual(new TestCommand('valid'));
 });

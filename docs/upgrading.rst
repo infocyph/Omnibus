@@ -24,7 +24,8 @@ Runwire to an older major need a coordinated dependency upgrade before adopting
 package alias, not resolution of those downstream release constraints.
 The 3.0 notes below describe that release's historical dependency generation.
 
-Textual queue, message, workflow and routing identities and codec aliases must be well-formed
+Textual queue, message, workflow and routing identities, codec aliases,
+broadcast event/channel names and scheduled factory keys must be well-formed
 UTF-8 without ASCII control characters; existing byte limits continue to
 apply. Opaque provider receipts are not text identities; broker receipts are
 bounded at 4096 bytes and encoded database reservation receipts at 1024 bytes.

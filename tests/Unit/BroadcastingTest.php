@@ -104,3 +104,13 @@ test('broadcast rejects nested JsonSerializable objects without calling serializ
         ->toThrow(InvalidArgumentException::class)
         ->and($value->calls)->toBe(0);
 });
+
+test('broadcast names require valid UTF-8 without ASCII control characters', function (): void {
+    expect(fn() => new Channel("invalid\xFF"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new Broadcast("invalid\xFF", [new Channel('valid')], []))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new Channel("invalid\n"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new Broadcast("invalid\0", [new Channel('valid')], []))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(new Broadcast('événement', [new Channel('canal-é')], [])->event)->toBe('événement');
+});

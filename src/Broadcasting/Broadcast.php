@@ -25,7 +25,7 @@ final readonly class Broadcast
         if (
             $event === ''
             || strlen($event) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $event) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $event) !== 0
             || $channels === []
             || count($channels) > 1_000
             || $maximumPayloadBytes < 1

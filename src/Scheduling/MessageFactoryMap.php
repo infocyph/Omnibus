@@ -39,7 +39,7 @@ final readonly class MessageFactoryMap
             !is_string($key)
             || $key === ''
             || strlen($key) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $key) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $key) !== 0
             || !is_callable($factory)
         ) {
             throw new \InvalidArgumentException(
