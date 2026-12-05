@@ -415,6 +415,7 @@ final readonly class DBLayerFailureStore implements FailureStore
      * @param array<string, mixed> $row
      * @throws \UnexpectedValueException When persisted failure data is malformed.
      * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     * @throws CancelledException When the host cancels failure hydration.
      */
     private function hydrate(array $row): FailedMessage
     {
