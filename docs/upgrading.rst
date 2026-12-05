@@ -29,7 +29,7 @@ UTF-8 without ASCII control characters; existing byte limits continue to
 apply. Opaque provider receipts are not text identities; broker receipts are
 bounded at 4096 bytes and encoded database reservation receipts at 1024 bytes.
 Validate existing application-generated identifiers before cutover. Invalid
-callback-codec and broadcast JSON payload values are rejected before object
+message-codec and broadcast JSON payload values are rejected before object
 serialization hooks execute. Reservation and payload identities must match;
 a missing message-ID stamp is reconstructed from the authoritative receipt
 identity. Known workflow deliveries awaiting publication reconciliation are

@@ -12,6 +12,7 @@ use Infocyph\Omnibus\Serialization\CallbackMessageCodec;
 use Infocyph\Omnibus\Serialization\CallbackStampCodec;
 use Infocyph\Omnibus\Serialization\CoreStampCodecs;
 use Infocyph\Omnibus\Serialization\JsonEnvelopeSerializer;
+use Infocyph\Omnibus\Serialization\MessageCodec;
 use Infocyph\Omnibus\Serialization\MessageCodecRegistry;
 use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 use Infocyph\Omnibus\Serialization\UnknownMessageType;
@@ -334,4 +335,56 @@ test('codec aliases reject malformed text and retain valid multibyte aliases', f
     )));
     expect($envelope->message)->toEqual(new TestCommand('value'))
         ->and($envelope->last(MessageIdStamp::class)?->id)->toBe('id');
+});
+
+test('custom message codecs cannot bypass the JSON value boundary', function (): void {
+    $value = new class implements \JsonSerializable {
+        public int $calls = 0;
+
+        /** @return array{unexpected: true} */
+        #[\Override]
+        public function jsonSerialize(): array
+        {
+            $this->calls++;
+
+            return ['unexpected' => true];
+        }
+    };
+    $codec = new class($value) implements MessageCodec {
+        public function __construct(private readonly object $value) {}
+
+        #[\Override]
+        public function alias(): string
+        {
+            return 'custom';
+        }
+
+        #[\Override]
+        public function decode(array $payload): object
+        {
+            return new TestCommand(TestSerializer::stringField($payload, 'message'));
+        }
+
+        /** @return array<string, mixed> */
+        #[\Override]
+        public function encode(object $message): array
+        {
+            return ['nested' => [$this->value], 'message' => $message::class];
+        }
+
+        /** @return class-string */
+        #[\Override]
+        public function type(): string
+        {
+            return TestCommand::class;
+        }
+    };
+    $serializer = new JsonEnvelopeSerializer(
+        new MessageCodecRegistry([$codec]),
+        new StampCodecRegistry([]),
+    );
+
+    expect(fn() => $serializer->encode(new Envelope(new TestCommand('custom'))))
+        ->toThrow(UnexpectedValueException::class)
+        ->and($value->calls)->toBe(0);
 });

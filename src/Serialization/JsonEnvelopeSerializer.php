@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infocyph\Omnibus\Serialization;
 
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Internal\JsonValue;
 
 final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
 {
@@ -92,6 +93,9 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
             $messageCodec->encode($envelope->message),
             'message.data',
         );
+        if (!$messageCodec instanceof CallbackMessageCodec) {
+            JsonValue::assert($messageData, 0, 512);
+        }
         $encodedStamps = [];
         foreach ($envelope->stamps() as $stamp) {
             if (count($encodedStamps) >= $this->maximumStamps) {

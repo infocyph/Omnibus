@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Infocyph\Omnibus\Broadcasting;
 
+use Infocyph\Omnibus\Internal\JsonValue;
+
 final readonly class Broadcast
 {
     private const int DEFAULT_MAXIMUM_PAYLOAD_BYTES = 262_144;
@@ -34,15 +36,14 @@ final readonly class Broadcast
             self::validateChannel($channel);
         }
 
-        self::validatePayload($payload, 0);
-
         try {
+            JsonValue::assert($payload, 0, 64);
             $encoded = json_encode(
                 $payload,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
                 64,
             );
-        } catch (\JsonException $failure) {
+        } catch (\JsonException|\UnexpectedValueException $failure) {
             throw new \InvalidArgumentException(
                 'Broadcast payload must be bounded JSON-compatible data.',
                 previous: $failure,
@@ -60,33 +61,6 @@ final readonly class Broadcast
     {
         if (!$channel instanceof Channel) {
             throw new \InvalidArgumentException('Broadcast channels must be Channel values.');
-        }
-    }
-
-    /**
-     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
-     */
-    private static function validatePayload(mixed $value, int $depth): void
-    {
-        if (
-            $value === null
-            || is_bool($value)
-            || is_int($value)
-            || is_string($value)
-            || (is_float($value) && is_finite($value))
-        ) {
-            return;
-        }
-        if (!is_array($value) || $depth >= 64) {
-            throw new \InvalidArgumentException('Broadcast payload must contain JSON-compatible values.');
-        }
-
-        $list = array_is_list($value);
-        foreach ($value as $key => $item) {
-            if (!$list && !is_string($key)) {
-                throw new \InvalidArgumentException('Broadcast payload maps must use string keys.');
-            }
-            self::validatePayload($item, $depth + 1);
         }
     }
 }

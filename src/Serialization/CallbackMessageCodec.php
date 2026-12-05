@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Infocyph\Omnibus\Serialization;
 
+use Infocyph\Omnibus\Internal\JsonValue;
+
 /**
  * @template T of object
  */
@@ -105,7 +107,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
                     $name,
                 ));
             }
-            self::validateValue($value, $name, 1);
+            JsonValue::assert($value, 1, 512);
         }
 
         try {
@@ -120,38 +122,5 @@ final readonly class CallbackMessageCodec implements MessageCodec
         }
 
         return $payload;
-    }
-
-    /**
-     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
-     */
-    private static function validateValue(mixed $value, string $name, int $depth): void
-    {
-        if (
-            $value === null
-            || is_bool($value)
-            || is_int($value)
-            || is_string($value)
-            || (is_float($value) && is_finite($value))
-        ) {
-            return;
-        }
-        if (!is_array($value) || $depth >= 512) {
-            throw new \UnexpectedValueException(sprintf(
-                'Codec "%s" must encode only JSON-compatible values.',
-                $name,
-            ));
-        }
-
-        $list = array_is_list($value);
-        foreach ($value as $key => $item) {
-            if (!$list && !is_string($key)) {
-                throw new \UnexpectedValueException(sprintf(
-                    'Codec "%s" message maps must use string keys.',
-                    $name,
-                ));
-            }
-            self::validateValue($item, $name, $depth + 1);
-        }
     }
 }
