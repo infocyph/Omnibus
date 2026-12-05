@@ -45,19 +45,19 @@ budget.
 
 ## Features
 
-- **[Message bus and routing](docs/messages.rst):** Synchronous commands with returned handler results; asynchronous dispatch of ordinary objects in immutable envelopes; typed lifecycle stamps; explicit class/interface route and handler maps with cached resolution; named transport registry and delayed routing.
-- **[Handlers and middleware](docs/handler-middleware.rst):** Ordered middleware shared by synchronous and queued handlers; delivery metadata, short-circuiting, result transformation and exception propagation.
-- **[Events and listeners](docs/events.rst):** PSR-14 synchronous events, configured listener order, stoppable events, queued listeners and explicit listener resolution.
-- **[Queue transports](docs/backends.rst):** Synchronous, in-memory, optional DBLayer (SQLite, MySQL, MariaDB, PostgreSQL, SQL Server), Redis/Valkey via atomic Lua, and provider-neutral AMQP and SQS adapters; batch receive, delayed delivery/release and depth where supported.
-- **[Delivery and retry](docs/queues.rst):** Stable logical message IDs, conditional acknowledgement/release/rejection, visibility-expiry recovery where supported, attempt tracking, configurable exponential backoff/jitter, custom retry strategies and non-retryable failures.
-- **[Serialization](docs/serialization.rst):** Versioned JSON envelopes, explicit message/stamp alias registries, custom codecs and bounded callback/binary serialization; payload byte, depth and stamp limits; poison-payload capture.
-- **[Failure management](docs/queues.rst):** In-memory or DBLayer failure stores; bounded inspection, retry with expiring ownership claims, sent-state reconciliation, removal, pruning and flush.
-- **[Workflows](docs/workflows.rst):** Sequential chains and parallelizable batches, in-memory or DBLayer state stores, bounded dispatch claims, cancellation, completion/failure/finalization events, handled-state reconciliation and atomic queue/workflow settlement when sharing a DBLayer connection.
-- **[Coordination policies](docs/policies.rst):** Optional CacheLayer-backed queued uniqueness with detached leases, overlap protection, fixed-window rate limiting and circuit breaking, including half-open probe ownership.
-- **[Consumers and workers](docs/operations.rst):** Bounded consumer tasks, configurable worker prefetch/visibility, idle backoff/jitter, runtime/message/memory recycling, cooperative deadlines and cancellation, heartbeat, graceful stop, optional signal handling and native or Runwire fixed-process pools with bounded restart policies.
-- **[Deferred dispatch and host integration](docs/integration.rst):** DBLayer after-commit dispatch, host-owned after-response dispatch, optional Runwire runtime/request/coroutine context forwarding, cancellation and portable direct/FPM execution.
-- **[Scheduling and broadcasting](docs/scheduling-and-broadcasting.rst):** Stable-key message factories and host-scheduler dispatch; provider-neutral broadcasts, public/private/presence channels, channel authorization contracts and callback broadcaster adapters.
-- **[Observability and testing](docs/testing.rst):** Opt-in transport, execution and failure-store telemetry decorators with isolated exporter failures; recording sender, in-memory transport/failure/workflow stores and PSR clock injection for deterministic tests.
+- **Message bus and routing:** Synchronous commands with returned handler results; asynchronous dispatch of ordinary objects in immutable envelopes; typed lifecycle stamps; explicit class/interface route and handler maps with cached resolution; named transport registry and delayed routing.
+- **Handlers and middleware:** Ordered middleware shared by synchronous and queued handlers; delivery metadata, short-circuiting, result transformation and exception propagation.
+- **Events and listeners:** PSR-14 synchronous events, configured listener order, stoppable events, queued listeners and explicit listener resolution.
+- **Queue transports:** Synchronous, in-memory, optional DBLayer (SQLite, MySQL, MariaDB, PostgreSQL, SQL Server), Redis/Valkey via atomic Lua, and provider-neutral AMQP and SQS adapters; batch receive, delayed delivery/release and depth where supported.
+- **Delivery and retry:** Stable logical message IDs, conditional acknowledgement/release/rejection, visibility-expiry recovery where supported, attempt tracking, configurable exponential backoff/jitter, custom retry strategies and non-retryable failures.
+- **Serialization:** Versioned JSON envelopes, explicit message/stamp alias registries, custom codecs and bounded callback/binary serialization; payload byte, depth and stamp limits; poison-payload capture.
+- **Failure management:** In-memory or DBLayer failure stores; bounded inspection, retry with expiring ownership claims, sent-state reconciliation, removal, pruning and flush.
+- **Workflows:** Sequential chains and parallelizable batches, in-memory or DBLayer state stores, bounded dispatch claims, cancellation, completion/failure/finalization events, handled-state reconciliation and atomic queue/workflow settlement when sharing a DBLayer connection.
+- **Coordination policies:** Optional CacheLayer-backed queued uniqueness with detached leases, overlap protection, fixed-window rate limiting and circuit breaking, including half-open probe ownership.
+- **Consumers and workers:** Bounded consumer tasks, configurable worker prefetch/visibility, idle backoff/jitter, runtime/message/memory recycling, cooperative deadlines and cancellation, heartbeat, graceful stop, optional signal handling and native or Runwire fixed-process pools with bounded restart policies.
+- **Deferred dispatch and host integration:** DBLayer after-commit dispatch, host-owned after-response dispatch, optional Runwire runtime/request/coroutine context forwarding, cancellation and portable direct/FPM execution.
+- **Scheduling and broadcasting:** Stable-key message factories and host-scheduler dispatch; provider-neutral broadcasts, public/private/presence channels, channel authorization contracts and callback broadcaster adapters.
+- **Observability and testing:** Opt-in transport, execution and failure-store telemetry decorators with isolated exporter failures; recording sender, in-memory transport/failure/workflow stores and PSR clock injection for deterministic tests.
 
 Durable delivery is at-least-once, not exactly-once. Broker SDKs and native capabilities (including FIFO, DLQ, TLS and quorum behavior) belong to the selected adapter/provider; Omnibus supplies the integration contracts, not bundled SDK clients. Scheduling and after-response execution require host lifecycle adapters, and after-commit dispatch is not a crash-safe outbox. Memcached can back supported coordination leases, not message queues. NATS and Kafka are future integrations, not current features.
 
@@ -112,9 +112,7 @@ both synchronous and consumer handling. Middleware can observe
 `HandlerContext` delivery metadata, short-circuit handling, transform the
 synchronous result, or throw into the consumer's existing retry/failure path.
 It does not intercept routing, serialization, transport I/O, PSR events, or
-worker process lifecycle. See the
-[handler middleware guide](docs/handler-middleware.rst) and
-[3.0 upgrade notes](docs/upgrading.rst).
+worker process lifecycle. See the handler middleware guide and upgrade notes in the published documentation.
 
 `Consumer::run()` performs one bounded receive call. `Worker` provides the
 long-running loop for one process. Hosts may supply a framework-neutral
@@ -128,7 +126,7 @@ Redis/Valkey, AMQP, SQS, and other process-bound resources inside its worker
 factory after fork. External Supervisor, systemd, Docker, or Kubernetes remains
 the preferred production supervisor when available.
 
-The [consumer verification guide](docs/consumer-validation.rst) provides
+The consumer verification guide in the published documentation provides
 runnable source, packed-consumer, FPM, and explicit Runwire forwarding probes.
 
 ## Host Runwire context
@@ -151,7 +149,7 @@ same instances through intermediary libraries; each binding is restored when
 the callback exits. The host owns request completion, workers, and event loops.
 A live coroutine scope and runtime capability enable cooperative waits;
 otherwise waits use the synchronous blocking fallback. Ordinary dispatch works
-without Runwire. See the [integration guide](docs/integration.rst) for shared
+without Runwire. See the published integration guide for shared
 DBLayer bindings and the runnable forwarding example.
 
 For a shared bus, the framework may register a provider on its existing binding:
@@ -196,8 +194,7 @@ without changing Omnibus's role as the application-level message bus:
   and SQL Server replica lag, reconnect, and failover behavior.
 
 These integrations will remain optional and will not add broker clients to the
-core runtime dependencies. See [future integrations](docs/future-integrations.rst)
-for the intended boundaries and acceptance criteria.
+core runtime dependencies. See the published documentation for the intended future integration boundaries and acceptance criteria.
 
 ## Quality checks
 

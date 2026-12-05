@@ -19,6 +19,19 @@ entry points, host ownership, cancellation checks, and synchronous fallback
 are intended to remain unchanged; final compatibility and release qualification are pending.
 The 3.0 notes below describe that release's historical dependency generation.
 
+Textual queue, message, workflow and routing identities must be well-formed
+UTF-8 without ASCII control characters; existing byte limits continue to
+apply. Opaque provider receipts are not text identities. Validate existing
+application-generated identifiers before cutover. Invalid JSON payload values
+are rejected before any object serialization hook is invoked.
+
+For atomic SQL outbox relays, construct the database transport with the exact
+active transaction connection and the application's registered serializer and
+clock. A framework-managed bus can use an independent infrastructure connection
+even when it targets the same database. A separate connection cannot join the
+application transaction implicitly. After-commit dispatch is an alternative
+for deferred publication, not an atomic or crash-safe outbox substitute.
+
 DBLayer 6.1.4 resets failed SQLite prepared statements before retry or rollback,
 including when exception traces retain their arguments. This preserves fresh
 affected-row counts for stale-receipt rejection and prevents retry commits
