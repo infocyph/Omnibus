@@ -1,0 +1,140 @@
+name: Native broker candidate qualification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, master, develop, development]
+    paths:
+      - '.github/workflows/native-broker-qualification.yml'
+      - 'composer.json'
+      - 'src/Consumer/**'
+      - 'src/Envelope/**'
+      - 'src/Failure/**'
+      - 'src/Integration/AMQP/**'
+      - 'src/Integration/Broker/**'
+      - 'src/Integration/CacheLayer/**'
+      - 'src/Integration/SQS/**'
+      - 'src/Serialization/**'
+      - 'src/Transport/**'
+      - 'src/Workflow/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omnibus-native-broker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: "${{ matrix.scenario }} / PostgreSQL / PHP 8.5"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        scenario:
+          - ecosystem-amqp
+          - ecosystem-amqp-dlq
+          - ecosystem-amqp-crash
+          - ecosystem-amqp-tls
+          - ecosystem-amqp-tls-settlement-unsettled
+          - ecosystem-amqp-tls-settlement-acknowledged
+          - ecosystem-amqp-quorum-leader
+          - ecosystem-amqp-quorum-follower
+          - ecosystem-amqp-quorum-minority-leader-publish
+          - ecosystem-amqp-quorum-minority-leader-receive
+          - ecosystem-amqp-quorum-minority-follower-publish
+          - ecosystem-amqp-quorum-minority-follower-receive
+          - ecosystem-amqp-ack-uncertain
+          - ecosystem-amqp-wire-ack
+          - ecosystem-amqp-consumer-failures
+          - ecosystem-sqs
+          - ecosystem-sqs-fifo
+          - ecosystem-sqs-fifo-groups
+          - ecosystem-sqs-redrive
+          - ecosystem-sqs-visibility-recovery
+          - ecosystem-sqs-ack-uncertain
+          - ecosystem-sqs-wire-ack
+          - ecosystem-sqs-consumer-failures
+          - ecosystem-sqs-tls-contracts
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: experiment
+          POSTGRES_USER: experiment
+          POSTGRES_PASSWORD: experiment
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U experiment -d experiment" --health-interval 5s --health-timeout 5s --health-retries 15
+      redis:
+        image: redis:8
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      SCENARIO: ${{ matrix.scenario }}
+      HOST_MODE: worker
+      LAB_MATCHER: fused
+      DB_BACKEND: pgsql
+      PHP_SERIES: '8.5'
+      SOAK: '0'
+    steps:
+      - name: Check out native workload laboratory
+        uses: actions/checkout@v7
+        with:
+          repository: infocyph/infbyte-app-experiment
+          ref: main
+          persist-credentials: false
+      - name: Check out exact Omnibus candidate
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: .omnibus-candidate
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-production-workload
+        with:
+          worker_type: messaging
+          scenario: ${{ matrix.scenario }}
+          backend: pgsql
+          host: worker
+          extensions: pcntl, pdo_mysql, pdo_pgsql, pdo_sqlite, sqlite3, redis, curl, mbstring, intl, sodium, zip, fileinfo, apcu, shmop, sysvsem
+      - name: Resolve candidate through Composer
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$GITHUB_WORKSPACE/.omnibus-candidate"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$EVIDENCE/playground-revision.txt"
+          git -C "$candidate" rev-parse HEAD > "$EVIDENCE/omnibus-candidate-revision.txt"
+          cd "$PROJECT"
+          cp "$EVIDENCE/packages.json" "$EVIDENCE/published-packages.json"
+          published="$(php -r 'require "vendor/autoload.php"; $v=Composer\InstalledVersions::getPrettyVersion("infocyph/omnibus"); if (!is_string($v) || $v === "") { throw new RuntimeException("Missing published Omnibus version"); } echo $v;')"
+          repository="$(php -r 'echo json_encode(["type"=>"path","url"=>$argv[1],"options"=>["symlink"=>false,"versions"=>["infocyph/omnibus"=>"dev-omnibus-candidate"]]], JSON_THROW_ON_ERROR);' "$candidate")"
+          composer config --json repositories.omnibus-candidate "$repository"
+          composer require "infocyph/omnibus:dev-omnibus-candidate as $published" --no-update --no-interaction
+          composer update infocyph/omnibus --with-dependencies --no-dev --no-interaction --prefer-dist --no-progress
+          composer check-platform-reqs --no-dev
+          diff -qr "$candidate/src" vendor/infocyph/omnibus/src
+          composer show --format=json > "$EVIDENCE/candidate-packages.json"
+          cp composer.lock "$EVIDENCE/candidate-composer.lock"
+          test ! -d vendor/infocyph/phpforge
+          test ! -e vendor/bin/pest
+      - name: Exercise native provider contracts
+        shell: bash
+        env:
+          POSTGRES_SERVICE: ${{ job.services.postgres.id }}
+          REDIS_SERVICE: ${{ job.services.redis.id }}
+        run: bash qa/workloads/ecosystem.sh
+      - name: Verify exact candidate remained installed after SDK setup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -qr "$GITHUB_WORKSPACE/.omnibus-candidate/src" "$PROJECT/vendor/infocyph/omnibus/src"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-broker-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/workload-evidence/
+          if-no-files-found: error
+          retention-days: 30
