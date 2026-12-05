@@ -104,7 +104,6 @@ function httpRequest(string $url): array
         }
     }
 
-    /** @var mixed $decoded */
     $decoded = is_string($body) ? json_decode($body, true) : null;
 
     return [
@@ -250,7 +249,7 @@ function reservePort(): array
 
 /**
  * @param resource $process
- * @param array{1:resource,2:resource} $pipes
+ * @param array{1: resource, 2: resource} $pipes
  * @return array{attempted:int,successful:int,timeouts:int,latencies:list<float>}
  * @throws JsonException
  * @throws RuntimeException
@@ -280,7 +279,6 @@ function readBenchmarkClient($process, array $pipes): array
         throw new RuntimeException('Inconsistent benchmark client counters or latency samples.');
     }
     $latencies = [];
-    /** @var mixed $sample */
     foreach ($samples as $sample) {
         $latency = benchmarkHostNumber($sample);
         if ($latency < 0.0) {

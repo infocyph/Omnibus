@@ -136,9 +136,12 @@ test('native Redis-compatible receive preflight leaves corrupt state unchanged',
             $transport->send(new Envelope(new TestCommand('corrupt')), $queue);
             $transport->send(new Envelope(new TestCommand('neighbor')), $queue);
             $ids = $redis->zRange($keys['ready'], 0, -1);
-            $id = is_array($ids) ? ($ids[0] ?? null) : null;
-            if (!is_string($id) || !is_array($ids) || count($ids) !== 2) {
+            if (!is_array($ids) || count($ids) !== 2) {
                 throw new RuntimeException('Expected two Redis queue records.');
+            }
+            $id = $ids[0] ?? null;
+            if (!is_string($id)) {
+                throw new RuntimeException('Expected a Redis record identifier.');
             }
             $redis->hSet($keys['attempts'], $id, $invalidAttempt);
             $before = $snapshot();
