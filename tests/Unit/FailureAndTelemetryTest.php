@@ -437,7 +437,7 @@ test('telemetry clock failures do not prevent publication or reservation settlem
         #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
-            $this->metrics[] = $metric;
+            $this->metrics[] = sprintf('%s:%s:%d', $metric, (string) $value, count($attributes));
         }
     };
     $inner = new InMemoryTransport($clock);
@@ -453,6 +453,6 @@ test('telemetry clock failures do not prevent publication or reservation settlem
     }
 
     expect($transport->size('work'))->toBe(0)
-        ->and($telemetry->metrics)->toContain('queue.enqueued', 'queue.received', 'queue.acknowledged')
-        ->and($telemetry->metrics)->not->toContain('queue.age_ms');
+        ->and($telemetry->metrics)->toContain('queue.enqueued:1:2', 'queue.received:2:2', 'queue.acknowledged:1:2')
+        ->and(array_filter($telemetry->metrics, static fn(string $metric): bool => str_starts_with($metric, 'queue.age_ms:')))->toBe([]);
 })->with([false, true]);

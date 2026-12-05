@@ -33,7 +33,22 @@ test('durations reject overflow before timestamp arithmetic', function (): void 
         ->and(fn() => Time::duration(INF))
         ->toThrow(InvalidArgumentException::class)
         ->and(fn() => Time::duration((float) PHP_INT_MAX, 1))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(Time::add(PHP_INT_MAX - 1, 0.000001))->toBe(PHP_INT_MAX)
+        ->and(fn() => Time::add(PHP_INT_MAX - 1, 0.000002))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn() => Time::duration(-(float) PHP_INT_MIN / 1_000_000))
         ->toThrow(InvalidArgumentException::class);
+    // Large integer limits are rounded when expressed as floating-point seconds.
+    $remaining = PHP_INT_MAX - 2_048;
+    $seconds = $remaining / 1_000_000;
+    try {
+        $duration = Time::duration($seconds, 2_048);
+        expect($duration)->toBeGreaterThanOrEqual(0)->toBeLessThanOrEqual($remaining);
+    } catch (InvalidArgumentException) {
+        // A rounded value outside the representable range must be rejected.
+        expect(round($seconds * 1_000_000.0))->toBeGreaterThanOrEqual((float) $remaining);
+    }
 });
 
 test('reservation result failure and workflow invariants reject corrupt state', function (): void {

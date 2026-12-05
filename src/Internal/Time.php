@@ -25,12 +25,22 @@ final class Time
             );
         }
 
-        $maximum = (PHP_INT_MAX - $base) / self::MICROS_PER_SECOND;
+        $remaining = PHP_INT_MAX - $base;
+        $maximum = $remaining / self::MICROS_PER_SECOND;
         if ($seconds > $maximum) {
             throw new \InvalidArgumentException('Duration exceeds the supported timestamp range.');
         }
 
-        return (int) round($seconds * (float) self::MICROS_PER_SECOND);
+        $rounded = round($seconds * (float) self::MICROS_PER_SECOND);
+        if ($rounded >= -(float) PHP_INT_MIN) {
+            throw new \InvalidArgumentException('Duration exceeds the supported timestamp range.');
+        }
+        $duration = (int) $rounded;
+        if ($duration > $remaining) {
+            throw new \InvalidArgumentException('Duration exceeds the supported timestamp range.');
+        }
+
+        return $duration;
     }
 
     /** @throws \InvalidArgumentException When the timestamp or duration exceeds supported bounds. */
