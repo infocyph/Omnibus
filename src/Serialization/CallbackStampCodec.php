@@ -19,6 +19,7 @@ final readonly class CallbackStampCodec implements StampCodec
      * @param class-string<T> $stampType
      * @param callable(T): array<string, bool|float|int|string|null> $encoder
      * @param callable(array<string, bool|float|int|string|null>): Stamp $decoder
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
      */
     public function __construct(
         private string $name,
@@ -29,10 +30,10 @@ final readonly class CallbackStampCodec implements StampCodec
         if (
             $name === ''
             || strlen($name) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $name) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $name) !== 0
         ) {
             throw new \InvalidArgumentException(
-                'Stamp codec aliases must contain between 1 and 200 bytes without control characters.',
+                'Stamp codec aliases must contain between 1 and 200 UTF-8 bytes without ASCII control characters.',
             );
         }
         self::validateType($stampType);
@@ -40,11 +41,17 @@ final readonly class CallbackStampCodec implements StampCodec
         $this->decoder = $decoder(...);
     }
 
+    #[\Override]
     public function alias(): string
     {
         return $this->name;
     }
 
+    /**
+     * @throws \UnexpectedValueException When the supplied data has an unexpected shape.
+     * @throws \Throwable Propagated from the supplied callback or adapter.
+     */
+    #[\Override]
     public function decode(array $payload): Stamp
     {
         $stamp = ($this->decoder)($payload);
@@ -57,6 +64,12 @@ final readonly class CallbackStampCodec implements StampCodec
         return $stamp;
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     * @throws \UnexpectedValueException When the supplied data has an unexpected shape.
+     * @throws \Throwable Propagated from the supplied callback or adapter.
+     */
+    #[\Override]
     public function encode(Stamp $stamp): array
     {
         if (!$stamp instanceof $this->stampType) {
@@ -69,6 +82,7 @@ final readonly class CallbackStampCodec implements StampCodec
     }
 
     /** @return class-string<T> */
+    #[\Override]
     public function type(): string
     {
         return $this->stampType;
@@ -77,6 +91,7 @@ final readonly class CallbackStampCodec implements StampCodec
     /**
      * @param array<mixed, mixed> $payload
      * @return array<string, bool|float|int|string|null>
+     * @throws \UnexpectedValueException When the supplied data has an unexpected shape.
      */
     private static function validatePayload(array $payload, string $name): array
     {
@@ -100,6 +115,9 @@ final readonly class CallbackStampCodec implements StampCodec
         return $payload;
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     private static function validateType(string $stampType): void
     {
         if (

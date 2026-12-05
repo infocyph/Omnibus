@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Envelope;
 
 final readonly class EnqueuedAtStamp implements Stamp
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(public int $microseconds)
     {
         if ($microseconds < 0) {

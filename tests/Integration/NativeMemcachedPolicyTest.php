@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
 use Infocyph\CacheLayer\Cache\Lock\MemcachedLockProvider;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Integration\CacheLayer\DetachedLeaseAdapter;
@@ -12,6 +15,8 @@ use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use Memcached;
+use RuntimeException;
 
 if (!IntegrationEnvironment::memcachedConfigured()) {
     return;
@@ -23,7 +28,7 @@ test('native Memcached service preserves the unique-message lease lifecycle', fu
 
     $memcached = new Memcached();
     $memcached->addServer($host, (int) $port);
-    $probeKey = 'omnibus:probe:'.getmypid();
+    $probeKey = 'omnibus:probe:'.IntegrationEnvironment::processId();
     $memcached->set($probeKey, 'ready', 5);
     if ($memcached->getResultCode() !== Memcached::RES_SUCCESS) {
         throw new RuntimeException('The configured Memcached service is unreachable.');
@@ -32,7 +37,7 @@ test('native Memcached service preserves the unique-message lease lifecycle', fu
 
     $locks = new DetachedLeaseAdapter(new MemcachedLockProvider(
         $memcached,
-        'omnibus:test:'.getmypid().':',
+        'omnibus:test:'.IntegrationEnvironment::processId().':',
     ));
     $transport = new UniqueTransport(
         new InMemoryTransport(
@@ -55,8 +60,8 @@ test('native Memcached service preserves the unique-message lease lifecycle', fu
     $reservation = [...$transport->receive('work')][0];
     $transport->acknowledge($reservation);
 
-    expect($sender->send(new Envelope(new TestCommand('after-settlement')), 'work'))
-        ->toBeInstanceOf(Envelope::class);
+    expect($sender->send(new Envelope(new TestCommand('after-settlement')), 'work')->message)
+        ->toEqual(new TestCommand('after-settlement'));
 
     $finalReservation = [...$transport->receive('work')][0];
     $transport->acknowledge($finalReservation);

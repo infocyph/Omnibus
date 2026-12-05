@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Infocyph\Omnibus\Serialization;
 
+use Infocyph\Omnibus\Internal\JsonValue;
+
 /**
  * @template T of object
  */
@@ -17,6 +19,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
      * @param class-string<T> $messageType
      * @param callable(T): array<string, mixed> $encoder
      * @param callable(array<string, mixed>): object $decoder
+     * @throws \InvalidArgumentException When the alias or concrete message class is invalid.
      */
     public function __construct(
         private string $name,
@@ -27,10 +30,10 @@ final readonly class CallbackMessageCodec implements MessageCodec
         if (
             $name === ''
             || strlen($name) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $name) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $name) !== 0
         ) {
             throw new \InvalidArgumentException(
-                'Message codec aliases must contain between 1 and 200 bytes without control characters.',
+                'Message codec aliases must contain between 1 and 200 UTF-8 bytes without ASCII control characters.',
             );
         }
         if (!class_exists($messageType) || !new \ReflectionClass($messageType)->isInstantiable()) {
@@ -43,11 +46,17 @@ final readonly class CallbackMessageCodec implements MessageCodec
         $this->decoder = $decoder(...);
     }
 
+    #[\Override]
     public function alias(): string
     {
         return $this->name;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
+    #[\Override]
     public function decode(array $payload): object
     {
         $message = ($this->decoder)($payload);
@@ -60,6 +69,12 @@ final readonly class CallbackMessageCodec implements MessageCodec
         return $message;
     }
 
+    /**
+     * @throws \InvalidArgumentException When the message type does not match the codec.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
+    #[\Override]
     public function encode(object $message): array
     {
         if (!$message instanceof $this->messageType) {
@@ -72,6 +87,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
     }
 
     /** @return class-string<T> */
+    #[\Override]
     public function type(): string
     {
         return $this->messageType;
@@ -80,17 +96,10 @@ final readonly class CallbackMessageCodec implements MessageCodec
     /**
      * @param array<mixed, mixed> $payload
      * @return array<string, mixed>
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
      */
     private static function validatePayload(array $payload, string $name): array
     {
-        try {
-            json_encode($payload, JSON_THROW_ON_ERROR, 512);
-        } catch (\JsonException $failure) {
-            throw new \UnexpectedValueException(
-                sprintf('Codec "%s" must encode bounded JSON-compatible data.', $name),
-                previous: $failure,
-            );
-        }
         foreach ($payload as $key => $value) {
             if (!is_string($key)) {
                 throw new \UnexpectedValueException(sprintf(
@@ -98,39 +107,21 @@ final readonly class CallbackMessageCodec implements MessageCodec
                     $name,
                 ));
             }
-            self::validateValue($value, $name);
+            JsonValue::assert($value, 1, 512);
         }
 
-        return $payload;
-    }
-
-    private static function validateValue(mixed $value, string $name): void
-    {
-        if (
-            $value === null
-            || is_bool($value)
-            || is_int($value)
-            || is_string($value)
-            || (is_float($value) && is_finite($value))
-        ) {
-            return;
-        }
-        if (!is_array($value)) {
-            throw new \UnexpectedValueException(sprintf(
-                'Codec "%s" must encode only JSON-compatible values.',
-                $name,
-            ));
-        }
-
-        $list = array_is_list($value);
-        foreach ($value as $key => $item) {
-            if (!$list && !is_string($key)) {
-                throw new \UnexpectedValueException(sprintf(
-                    'Codec "%s" message maps must use string keys.',
-                    $name,
-                ));
+        try {
+            if (json_encode($payload, 0, 512) === false) {
+                throw new \JsonException(json_last_error_msg(), json_last_error());
             }
-            self::validateValue($item, $name);
+        } catch (\JsonException $failure) {
+            throw new \UnexpectedValueException(
+                sprintf('Codec "%s" must encode bounded JSON-compatible data.', $name),
+                previous: $failure,
+            );
         }
+
+        /** @var array<string, mixed> $payload Every key was checked above. */
+        return $payload;
     }
 }

@@ -17,6 +17,7 @@ final readonly class CallbackEnvelopeSerializer implements EnvelopeSerializer
     /**
      * @param callable(string):Envelope $decoder
      * @param callable(Envelope):string $encoder
+     * @throws \InvalidArgumentException
      */
     public function __construct(
         callable $decoder,
@@ -30,6 +31,10 @@ final readonly class CallbackEnvelopeSerializer implements EnvelopeSerializer
         $this->encoder = \Closure::fromCallable($encoder);
     }
 
+    /**
+     * @throws \LengthException
+     */
+    #[\Override]
     public function decode(string $payload): Envelope
     {
         $this->assertSize($payload);
@@ -37,6 +42,10 @@ final readonly class CallbackEnvelopeSerializer implements EnvelopeSerializer
         return ($this->decoder)($payload);
     }
 
+    /**
+     * @throws \LengthException
+     */
+    #[\Override]
     public function encode(Envelope $envelope): string
     {
         $payload = ($this->encoder)($envelope);
@@ -45,6 +54,9 @@ final readonly class CallbackEnvelopeSerializer implements EnvelopeSerializer
         return $payload;
     }
 
+    /**
+     * @throws \LengthException
+     */
     private function assertSize(string $payload): void
     {
         if ($payload === '' || strlen($payload) > $this->maximumBytes) {

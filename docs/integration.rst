@@ -48,6 +48,17 @@ operation within DBLayer's bind budget. Mutation-dependent reads remain
 writer-affine and coordination queries are not cached. Dispatch-after-commit
 uses only ``AfterCommitDispatcher`` and the connection's transaction callbacks.
 
+A direct database transport send participates in the transaction only when
+its injected ``Connection`` is the actual transaction owner. A second
+connection, even to the same database, owns an independent transaction and
+can publish records that survive the caller's rollback. For publication on a
+separate connection after a successful commit, construct
+``AfterCommitDispatcher`` with the application transaction's actual connection.
+This discards callbacks on rollback but is not a crash-safe transactional
+outbox: a process failure after commit and before publication can lose the
+callback. Durable relay claims and idempotent effects are application/outbox
+responsibilities.
+
 CacheLayer integration
 ----------------------
 
@@ -106,7 +117,7 @@ path requires booting the other. Ordinary FPM/request and non-pool CLI paths do
 not require Runwire or process extensions and do not construct a pool backend.
 Signal handling is opt-in through ``WorkerOptions(handleSignals: true)`` and
 requires PCNTL. The standalone native ``WorkerPool`` requires PCNTL/POSIX;
-Runwire 3.x is an explicitly selected alternative pool backend.
+Runwire 4.x is an explicitly selected alternative pool backend.
 Passing a host context does not select a pool backend or start a supervisor.
 
 Provider integrations

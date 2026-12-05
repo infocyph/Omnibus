@@ -6,6 +6,7 @@ namespace Infocyph\Omnibus\Workflow;
 
 use Infocyph\Omnibus\Consumer\ExecutionScope;
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\MessageIdStamp;
 
 final readonly class WorkflowExecutionScope implements ExecutionScope
 {
@@ -14,6 +15,11 @@ final readonly class WorkflowExecutionScope implements ExecutionScope
         private WorkflowStore $workflows,
     ) {}
 
+    /**
+     * @throws WorkflowInconsistentDelivery
+     * @throws WorkflowDispatchUnconfirmed
+     */
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $identity = WorkflowItem::identity($envelope);
@@ -46,11 +52,19 @@ final readonly class WorkflowExecutionScope implements ExecutionScope
             return null;
         }
 
-        throw new WorkflowInconsistentDelivery(sprintf(
-            'Workflow item "%s:%d" cannot execute while it is %s.',
+        $messageId = $envelope->last(MessageIdStamp::class);
+        $item = $messageId === null ? null : $this->workflows->findItemByMessageId($messageId->id);
+        if ($item === null
+            || $item->workflowId !== $identity['workflow_id']
+            || $item->itemId !== $identity['item_id']
+            || $item->index !== $identity['index']) {
+            throw new WorkflowInconsistentDelivery('Unconfirmed delivery does not match a stored workflow item.');
+        }
+
+        throw new WorkflowDispatchUnconfirmed(sprintf(
+            'Workflow item "%s:%d" is awaiting dispatch confirmation.',
             $identity['workflow_id'],
             $identity['index'],
-            $status->value,
         ));
     }
 }

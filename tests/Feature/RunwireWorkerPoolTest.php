@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\RunwireWorkerPoolBackend;
 use Infocyph\Omnibus\Consumer\Worker;
@@ -9,14 +12,18 @@ use Infocyph\Omnibus\Consumer\WorkerOptions;
 use Infocyph\Omnibus\Consumer\WorkerPool;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Failure\InMemoryFailureStore;
-use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
+use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Retry\ExponentialRetryStrategy;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use RuntimeException;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusRunwireIdleWorker(): Worker
 {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -39,7 +46,7 @@ function omnibusRunwireIdleWorker(): Worker
 test('runwire worker pool stop before run creates no child', function (): void {
     $created = false;
     $pool = new WorkerPool(
-        static function () use (&$created): Worker {
+        static function () use (&$created): never {
             $created = true;
 
             throw new RuntimeException('factory must not run');

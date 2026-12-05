@@ -16,6 +16,9 @@ use Psr\Clock\ClockInterface;
 
 final readonly class ObservedTransport implements AtomicWorkflowTransport, Transport
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private Transport $inner,
         private TelemetrySink $telemetry,
@@ -27,12 +30,17 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         }
     }
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->inner->acknowledge($reservation);
         $this->record('queue.acknowledged', 1, $this->attributes($reservation->queue));
     }
 
+    /**
+     * @throws \LogicException
+     */
+    #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
         WorkflowStore $store,
@@ -47,25 +55,27 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $transition;
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         $started = hrtime(true);
-        $reservations = [...$this->inner->receive($queue, $limit, $visibilitySeconds)];
+        $received = $this->inner->receive($queue, $limit, $visibilitySeconds);
+        $reservations = is_array($received) && array_is_list($received) ? $received : [...$received];
+        $attributes = $this->attributes($queue);
         $this->record(
             'queue.receive.duration_ms',
             (hrtime(true) - $started) / 1_000_000,
-            $this->attributes($queue),
+            $attributes,
         );
-        $this->record('queue.received', count($reservations), $this->attributes($queue));
-        $now = $this->microseconds();
+        $this->record('queue.received', count($reservations), $attributes);
+        $now = $reservations === [] ? null : $this->microseconds();
         foreach ($reservations as $reservation) {
             $this->record(
                 'queue.attempt',
                 $reservation->attempt,
-                $this->attributes($queue),
+                $attributes,
             );
-            $failure = $reservation->decodingFailure();
-            if ($failure !== null) {
+            if ($now === null || $reservation->decodingFailure() !== null) {
                 continue;
             }
             $enqueued = $reservation->envelope()->last(EnqueuedAtStamp::class);
@@ -73,7 +83,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
                 $this->record(
                     'queue.age_ms',
                     max(0, $now - $enqueued->microseconds) / 1_000,
-                    $this->attributes($queue),
+                    $attributes,
                 );
             }
         }
@@ -81,38 +91,48 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $reservations;
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->inner->reject($reservation);
         $this->record('queue.rejected', 1, $this->attributes($reservation->queue));
     }
 
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         $this->inner->release($reservation, $delaySeconds);
-        $this->record('queue.released', 1, $this->attributes($reservation->queue));
-        $this->record('queue.retry_delay_ms', $delaySeconds * 1_000, $this->attributes(
-            $reservation->queue,
-        ));
+        $attributes = $this->attributes($reservation->queue);
+        $this->record('queue.released', 1, $attributes);
+        $this->record('queue.retry_delay_ms', $delaySeconds * 1_000.0, $attributes);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         if (!$envelope->last(EnqueuedAtStamp::class) instanceof EnqueuedAtStamp) {
-            $envelope = $envelope->with(new EnqueuedAtStamp($this->microseconds()));
+            $now = $this->microseconds();
+            if ($now !== null) {
+                $envelope = $envelope->with(new EnqueuedAtStamp($now));
+            }
         }
         $started = hrtime(true);
         $sent = $this->inner->send($envelope, $queue);
+        $attributes = $this->attributes($queue);
         $this->record(
             'queue.enqueue.duration_ms',
             (hrtime(true) - $started) / 1_000_000,
-            $this->attributes($queue),
+            $attributes,
         );
-        $this->record('queue.enqueued', 1, $this->attributes($queue));
+        $this->record('queue.enqueued', 1, $attributes);
 
         return $sent;
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         $depth = $this->inner->size($queue);
@@ -121,6 +141,7 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return $depth;
     }
 
+    #[\Override]
     public function supportsWorkflowStore(WorkflowStore $store): bool
     {
         return $this->inner instanceof AtomicWorkflowTransport
@@ -133,9 +154,13 @@ final readonly class ObservedTransport implements AtomicWorkflowTransport, Trans
         return ['transport' => $this->transport, 'queue' => $queue];
     }
 
-    private function microseconds(): int
+    private function microseconds(): ?int
     {
-        return Time::fromDate($this->clock->now());
+        try {
+            return Time::fromDate($this->clock->now());
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** @param array<string, bool|float|int|string> $attributes */

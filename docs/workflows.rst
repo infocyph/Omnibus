@@ -4,7 +4,11 @@ Chains, batches, and reconciliation
 ``WorkflowCoordinator`` accepts message objects or envelopes, never closures.
 Every durable workflow message needs an explicit serializer codec. Chains and
 batches contain between 1 and 1000 items; collection stops and throws when an
-iterable yields item 1001.
+iterable yields item 1001. The database store serializes and inserts at most
+100 items per chunk (or fewer under the effective bind budget), while all
+chunks and the workflow header remain in one transaction. Durable claims and
+message-ID lookups reject a payload whose logical message ID differs from the
+persisted identity or lacks a workflow stamp; a failed claim rolls back.
 
 Item lifecycle
 --------------
@@ -30,16 +34,22 @@ Workflow item state has one meaning at each boundary:
 ``WorkflowExecutionScope`` performs the item-aware execution check. It executes
 only ``dispatched`` items and marks them ``handled`` after the handler returns.
 Redelivered ``handled``, ``succeeded``, ``failed``, or ``cancelled`` items skip
-business code. A delivery for ``pending`` or ``dispatching`` is a
-``WorkflowInconsistentDelivery``.
+business code. A delivery for ``pending`` or ``dispatching`` may arrive before
+publication confirmation or after an uncertain claim has expired. If its stable
+message and workflow identity match a stored item, ``WorkflowDispatchUnconfirmed``
+propagates without handler execution, failure persistence, release, or rejection.
+The worker supervisor must recover the reservation through provider visibility
+expiry or connection recovery after dispatch confirmation is reconciled. An
+unmatched identity remains ``WorkflowInconsistentDelivery``.
 
 Dispatch claims
 ---------------
 
 The store atomically changes eligible items from ``pending`` to
 ``dispatching`` and returns a token and expiry. A successful send confirms that
-token and changes the item to ``dispatched``. A send error releases the current
-token and every unattempted claim from the same chunk to ``pending``. Earlier
+token and changes the item to ``dispatched``. A send error retains the attempted
+claim until expiry and releases every unattempted claim from the same chunk to
+``pending``. Earlier
 successfully confirmed items remain ``dispatched``. Stale tokens cannot confirm
 or release a newer claim, and expired claims can be reclaimed. A chain claims
 one item; a batch is dispatched in bounded chunks of 100 until all of its
@@ -61,7 +71,14 @@ Compose the execution scope, transport, and failure store together:
 Successful handling persists ``handled`` before acknowledgement.
 ``WorkflowTransport`` then acknowledges and finalizes ``handled`` to
 ``succeeded``. This ordering makes an ambiguous acknowledgement recoverable:
-a redelivery skips business code and retries settlement.
+if the provider did not accept the acknowledgement, a redelivery skips business
+code and retries settlement. If the provider accepted it but the response was
+lost (or finalization subsequently failed), there may be no redelivery. Only
+after independently confirming that acknowledgement succeeded, recover the
+persisted handled envelope and call ``WorkflowCoordinator::succeed($envelope)``.
+This idempotently finalizes the item and advances the workflow without invoking
+the handler or repeating the provider acknowledgement. A queue size or an empty
+receive alone does not establish that a specific receipt was acknowledged.
 
 When ``DBLayerTransport`` and ``DBLayerWorkflowStore`` share the exact DBLayer
 connection, acknowledgement plus workflow finalization runs in one database
@@ -107,7 +124,8 @@ Recovery
 
 After a coordinator crash, wait for dispatch claims to expire and call
 ``dispatchPending($workflowId)``. After an ambiguous queue settlement, redeliver
-or explicitly reconcile the ``handled`` item through the workflow transport.
+or reconcile a confirmed acknowledgement with ``WorkflowCoordinator::succeed()``
+as described above.
 Generic ``FailureManager::retry()`` refuses ``ChainStamp`` and ``BatchStamp``;
 workflow recovery must preserve store state and claim semantics.
 

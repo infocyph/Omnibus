@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Consumer;
 
 final readonly class ConsumerResult
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public int $received,
         public int $succeeded,

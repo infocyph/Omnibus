@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\NativeWorkerPoolBackend;
 use Infocyph\Omnibus\Consumer\RunwireWorkerPoolBackend;
@@ -18,6 +21,10 @@ use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use InvalidArgumentException;
+use ReflectionMethod;
+use ReflectionProperty;
+use RuntimeException;
 
 function omnibusMatrixBackend(string $name): WorkerPoolBackend
 {
@@ -177,15 +184,17 @@ test('worker pool backends service lifecycle and cancel crash restarts during ba
     );
     try {
         $pool = new WorkerPool(
-            static function (int $slot) use ($report): Worker {
+            static function (int $slot) use ($report): never {
                 file_put_contents($report, $slot . PHP_EOL, FILE_APPEND | LOCK_EX);
                 if ($slot === 0) {
                     throw new RuntimeException('backoff crash');
                 }
                 pcntl_signal(SIGTERM, SIG_IGN);
-                while (true) {
+                $deadline = microtime(true) + 10.0;
+                while (microtime(true) < $deadline) {
                     usleep(1_000);
                 }
+                throw new RuntimeException('Stubborn worker was not stopped by its supervisor.');
             },
             concurrency: $concurrency,
             maximumRestarts: 2,
@@ -219,7 +228,7 @@ test('worker pool backends restart pending slots and exhaust the crash budget', 
     }
     try {
         $pool = new WorkerPool(
-            static function () use ($report): Worker {
+            static function () use ($report): never {
                 file_put_contents($report, 'crash' . PHP_EOL, FILE_APPEND | LOCK_EX);
                 throw new RuntimeException('scheduled crash');
             },
@@ -248,9 +257,8 @@ test('native worker pool leaves unrelated child status owned by the host', funct
         if (!is_int($pid) || !posix_kill($pid, SIGKILL)) {
             throw new RuntimeException('Unable to terminate unrelated host child.');
         }
-        while (true) {
-            usleep(10_000);
-        }
+        usleep(10_000);
+        throw new RuntimeException('Signalled child did not terminate.');
     }
 
     $checks = 0;
@@ -292,6 +300,7 @@ test('native worker pool leaves unrelated child status owned by the host', funct
 
         $status = 0;
         $waited = pcntl_waitpid($externalPid, $status);
+        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
         expect($waited)->toBe($externalPid)
             ->and(pcntl_wifsignaled($status))->toBeTrue()
             ->and(pcntl_wtermsig($status))->toBe(SIGKILL);
@@ -335,9 +344,8 @@ test('native worker pool forgets only the owned pid already consumed from the ke
         if (!is_int($self) || !posix_kill($self, SIGKILL)) {
             throw new RuntimeException('Unable to terminate missing-owned-child fixture.');
         }
-        while (true) {
-            usleep(10_000);
-        }
+        usleep(10_000);
+        throw new RuntimeException('Signalled child did not terminate.');
     }
 
     $status = 0;

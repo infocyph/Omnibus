@@ -10,7 +10,10 @@ Unique messages
 ---------------
 
 ``UniqueSender`` acquires a detached CacheLayer lease before enqueue and adds a
-``UniqueStamp``. If send fails, it releases the lease.
+``UniqueStamp``. Queue validation happens before acquisition. A known local
+stamp-construction failure releases the acquired lease best effort because no
+sender call has occurred. Once the sender is invoked, any exception may be an
+ambiguous publication; the lease remains held until its TTL expires.
 
 ``UniqueTransport``:
 

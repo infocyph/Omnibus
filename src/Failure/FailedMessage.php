@@ -9,8 +9,13 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class FailedMessage
 {
+    public string $failureClass;
+
     public string $reason;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function __construct(
         public string $id,
         public string $queue,
@@ -18,14 +23,15 @@ final readonly class FailedMessage
         public ?string $payload,
         public int $attempt,
         public \DateTimeImmutable $failedAt,
-        public string $failureClass,
+        string $failureClass,
         string $reason,
         public bool $payloadTruncated,
     ) {
+        $failureClass = FailureInput::className($failureClass);
         if (
             $id === ''
             || strlen($id) > 191
-            || preg_match('/[\x00-\x1F\x7F]/D', $id) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $id) !== 0
             || $attempt < 1
             || $failureClass === ''
             || strlen($failureClass) > 255
@@ -34,9 +40,13 @@ final readonly class FailedMessage
             throw new \InvalidArgumentException('A failed message requires one decoded envelope or raw payload.');
         }
         QueueName::assert($queue);
+        $this->failureClass = $failureClass;
         $this->reason = FailureInput::reason($reason);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function decoded(
         string $id,
         string $queue,
@@ -59,6 +69,9 @@ final readonly class FailedMessage
         );
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function undecodable(
         string $id,
         string $queue,

@@ -11,6 +11,9 @@ use Psr\Clock\ClockInterface;
 
 final readonly class DeadlineExecutionScope implements ExecutionScope
 {
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     public function __construct(
         private ExecutionScope $inner,
         private ClockInterface $clock,
@@ -22,6 +25,13 @@ final readonly class DeadlineExecutionScope implements ExecutionScope
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     * @throws \UnexpectedValueException When the supplied data has an unexpected shape.
+     * @throws ExecutionTimedOutAfterExecution When the deadline has expired after execution.
+     * @throws \Throwable Propagated from the supplied callback or adapter.
+     */
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $seconds = $this->timeoutSeconds;

@@ -6,6 +6,7 @@ namespace Infocyph\Omnibus\Telemetry;
 
 use Infocyph\Omnibus\Consumer\ExecutionScope;
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Failure\FailureInput;
 
 final readonly class ObservedExecutionScope implements ExecutionScope
 {
@@ -14,16 +15,20 @@ final readonly class ObservedExecutionScope implements ExecutionScope
         private TelemetrySink $telemetry,
     ) {}
 
+    /**
+     * @throws \Throwable
+     */
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
+        $attributes = ['message' => FailureInput::className($envelope->message::class)];
         $started = hrtime(true);
 
         try {
             $result = $this->inner->run($envelope, $handler);
         } catch (\Throwable $failure) {
-            $this->record('queue.processing.failed', 1, [
-                'message' => $envelope->message::class,
-                'failure' => $failure::class,
+            $this->record('queue.processing.failed', 1, $attributes + [
+                'failure' => FailureInput::className($failure::class),
             ]);
 
             throw $failure;
@@ -31,12 +36,10 @@ final readonly class ObservedExecutionScope implements ExecutionScope
             $this->record(
                 'queue.processing.duration_ms',
                 (hrtime(true) - $started) / 1_000_000,
-                ['message' => $envelope->message::class],
+                $attributes,
             );
         }
-        $this->record('queue.processing.succeeded', 1, [
-            'message' => $envelope->message::class,
-        ]);
+        $this->record('queue.processing.succeeded', 1, $attributes);
 
         return $result;
     }

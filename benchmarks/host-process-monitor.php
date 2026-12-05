@@ -9,23 +9,35 @@ function observedPids(int $root): array
     $visited = [];
     while ($pending !== []) {
         $pid = array_pop($pending);
-        if (!is_int($pid) || isset($visited[$pid]) || !is_dir('/proc/' . $pid)) {
+        if (isset($visited[$pid]) || !is_dir('/proc/' . $pid)) {
             continue;
         }
         $visited[$pid] = true;
-        $path = sprintf('/proc/%d/task/%d/children', $pid, $pid);
-        $text = is_readable($path) ? file_get_contents($path) : false;
-        if (!is_string($text) || trim($text) === '') {
-            continue;
-        }
-        foreach (preg_split('/\s+/', trim($text)) ?: [] as $child) {
-            if (ctype_digit($child)) {
-                $pending[] = (int) $child;
-            }
+        foreach (observedChildPids($pid) as $child) {
+            $pending[] = $child;
         }
     }
 
     return array_keys($visited);
+}
+
+/** @return list<int> */
+function observedChildPids(int $pid): array
+{
+    $path = sprintf('/proc/%d/task/%d/children', $pid, $pid);
+    $text = is_readable($path) ? file_get_contents($path) : false;
+    if (!is_string($text) || trim($text) === '') {
+        return [];
+    }
+    $children = [];
+    $tokens = preg_split('/\s+/', trim($text));
+    foreach ($tokens === false ? [] : $tokens as $child) {
+        if (ctype_digit($child)) {
+            $children[] = (int) $child;
+        }
+    }
+
+    return $children;
 }
 
 /** @return array{rss_bytes:int,cpu_nanoseconds:int,processes:int} */
@@ -50,10 +62,16 @@ function processSample(int $root): array
 }
 
 $root = filter_var($argv[1] ?? '', FILTER_VALIDATE_INT);
-$stopFile = $argv[2] ?? '';
-$report = $argv[3] ?? '';
-if (!is_int($root) || $root < 1 || $stopFile === '' || $report === '') {
-    throw new InvalidArgumentException('Expected server PID, stop-marker and report file.');
+$directory = getcwd();
+if (!is_int($root) || $root < 1 || $directory === false
+    || dirname($directory) !== rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+    || preg_match('/\Aomnibus-monitor-[a-f0-9]{32}\z/D', basename($directory)) !== 1) {
+    throw new InvalidArgumentException('Expected server PID and private monitor working directory.');
+}
+$stopFile = $directory . '/stop';
+$report = $directory . '/report.json';
+if (is_link($stopFile) || is_link($report)) {
+    throw new InvalidArgumentException('Unsafe monitor evidence path.');
 }
 
 $samples = [];

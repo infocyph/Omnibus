@@ -1,8 +1,8 @@
 Independent consumer validation
 ===============================
 
-Executable 3.0 examples
------------------------
+Executable examples
+-------------------
 
 These examples are intentionally standalone PHP entry points and do not
 depend on the repository's development test autoloader. With development
@@ -35,13 +35,16 @@ and installs it in a separate Composer project without development dependencies,
 using the
 project's own optimized (not authoritative) autoloader. The standalone probe
 is then run against **that consumer autoloader**, followed by installation of
-selected optional DBLayer 6, CacheLayer 4 and Runwire 3.0 integrations.
+selected optional DBLayer 6, CacheLayer 4 and Runwire 4.0.1 integrations.
 Development-only paths must not occur in the release archive.
 
 PHP-FPM request
 ---------------
 
-CI copies ``examples/fpm-request.php`` into that standalone consumer, mounts
+CI copies the executable probes into the consumer's ``examples/`` directory,
+so each loads the consumer's fixed ``vendor/autoload.php`` path without accepting
+an arbitrary executable path from command-line input. CI copies
+``examples/fpm-request.php`` into that directory, mounts
 it into an official PHP-FPM container and issues a genuine FastCGI request.
 The probe dispatches a synchronous handler and validates the HTTP status and
 JSON response using **only core** package dependencies, without PCNTL/POSIX

@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Envelope;
 
 final readonly class DelayStamp implements Stamp
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(public float $seconds)
     {
         if (!is_finite($seconds) || $seconds < 0.0) {

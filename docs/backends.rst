@@ -35,7 +35,7 @@ No durable backend initializes unless it is explicitly constructed.
 DBLayer
 -------
 
-Install DBLayer 6.x (``infocyph/dblayer:^6.0``) and execute every statement
+Install DBLayer 6.x (``infocyph/dblayer:^6.2``) and execute every statement
 returned by ``QueueSchema::statements($driver)`` in an application migration.
 Supported canonical drivers are ``mysql``, ``mariadb``, ``pgsql``, ``mssql``,
 and ``sqlite``. MySQL and MariaDB are independent DBLayer drivers even though
@@ -69,7 +69,8 @@ UPDATE SKIP LOCKED``. SQL Server uses ``TOP`` with ``UPDLOCK``, ``READPAST``,
 and ``ROWLOCK`` hints. SQLite uses short DBLayer-owned transactions with
 retryable lock-contention handling; Omnibus does not issue unmanaged PDO
 transaction commands or expose driver-specific transaction knobs. A
-reservation receipt contains both row ID and token; acknowledge, reject, and
+reservation receipt contains both row ID and token (at most 512 bytes each,
+with an encoded receipt limit of 1024 bytes); acknowledge, reject, and
 release are conditional on the current token. An expired stale worker cannot
 settle a newer reservation.
 
@@ -129,9 +130,30 @@ delays, prefetch/batches, and depth.
 * exact versus approximate depth;
 * maximum receive batch.
 
-Omnibus rejects unsupported requests and provider over-delivery. AMQP delayed
+Omnibus rejects unsupported requests and provider over-delivery before decoding
+an oversized batch. On a failed receive, the adapter must preserve native
+recovery of unsettled deliveries (visibility expiry or channel recovery); the
+library does not blindly acknowledge or release an uncertain receipt. A broker
+adapter must supply the stable logical message ID used at publication (not a
+transient receipt or unrelated provider-generated ID). The reservation fills a
+missing message-ID stamp from that identity; conflicting payload IDs become
+poison reservations rather than being executed. Terminal failure records use
+the stable reservation identity, and receipts are limited to 4096 bytes. AMQP delayed
 delivery may require broker topology or a plugin. SQS FIFO deduplication,
 credentials, SDK retries, and client lifecycle remain adapter concerns.
+When a provider operation throws after an uncertain publication or settlement,
+Omnibus propagates the exception without replaying the operation or substituting
+a different settlement. A caller must reconcile the native outcome and use
+stable identities and idempotent effects before retrying.
+
+RabbitMQ consumer acknowledgements are asynchronous. A successful protocol
+round trip can establish observable settlement without proving crash-durable
+deletion. A broker crash can restore a previously acknowledged delivery;
+consumers must retain stable message IDs and idempotent business effects.
+See `RabbitMQ broker semantics <https://www.rabbitmq.com/docs/semantics>`_.
+Publisher confirms and consumer acknowledgements establish different
+boundaries. The application-owned adapter must choose the native publication
+confirmation policy.
 
 Operational recovery
 --------------------

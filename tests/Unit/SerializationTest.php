@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\ChainStamp;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
@@ -10,6 +12,7 @@ use Infocyph\Omnibus\Serialization\CallbackMessageCodec;
 use Infocyph\Omnibus\Serialization\CallbackStampCodec;
 use Infocyph\Omnibus\Serialization\CoreStampCodecs;
 use Infocyph\Omnibus\Serialization\JsonEnvelopeSerializer;
+use Infocyph\Omnibus\Serialization\MessageCodec;
 use Infocyph\Omnibus\Serialization\MessageCodecRegistry;
 use Infocyph\Omnibus\Serialization\StampCodecRegistry;
 use Infocyph\Omnibus\Serialization\UnknownMessageType;
@@ -19,7 +22,17 @@ use Infocyph\Omnibus\Tests\Fixtures\AbstractStampCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\InterfaceMessageCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\InterfaceStampCodecFixture;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
+use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use InvalidArgumentException;
+use JsonException;
+use LengthException;
+use ReflectionClass;
+use stdClass;
+use UnexpectedValueException;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusSerializer(): JsonEnvelopeSerializer
 {
     return new JsonEnvelopeSerializer(
@@ -28,7 +41,7 @@ function omnibusSerializer(): JsonEnvelopeSerializer
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -68,7 +81,7 @@ test('json serializer enforces payload stamp and structural bounds', function ()
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -120,19 +133,19 @@ test('codec registries reject duplicate aliases and types at construction', func
         'duplicate',
         TestCommand::class,
         static fn(TestCommand $message): array => ['value' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
     );
     $second = new CallbackMessageCodec(
         'duplicate',
         stdClass::class,
-        static fn(stdClass $message): array => get_object_vars($message),
+        static fn(stdClass $message): array => ['type' => $message::class],
         static fn(array $data): stdClass => (object) $data,
     );
     $sameType = new CallbackMessageCodec(
         'other',
         TestCommand::class,
         static fn(TestCommand $message): array => ['value' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
     );
     $wrongDecoder = new CallbackMessageCodec(
         'wrong',
@@ -155,42 +168,43 @@ test('codec registries reject duplicate aliases and types at construction', func
 });
 
 test('codec registration is concrete and encoder output is self-decodable', function (): void {
-    $numericMessage = new CallbackMessageCodec(
+    // Exercise the runtime validation boundary with dynamically supplied, invalid encoders.
+    $numericMessage = (new ReflectionClass(CallbackMessageCodec::class))->newInstance(
         'numeric',
         TestCommand::class,
         static fn(TestCommand $message): array => [$message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
     );
-    $invalidStamp = new CallbackStampCodec(
+    $invalidStamp = (new ReflectionClass(CallbackStampCodec::class))->newInstance(
         'invalid',
         MessageIdStamp::class,
         static fn(MessageIdStamp $stamp): array => ['id' => ['nested', $stamp->id]],
-        static fn(array $data): MessageIdStamp => new MessageIdStamp((string) ($data['id'] ?? '')),
+        static fn(array $data): MessageIdStamp => new MessageIdStamp(TestSerializer::stringField($data, 'id')),
     );
 
     expect(fn() => new CallbackMessageCodec(
         'interface',
         InterfaceMessageCodecFixture::class,
-        static fn(object $message): array => get_object_vars($message),
+        static fn(object $message): array => ['type' => $message::class],
         static fn(array $data): object => (object) $data,
     ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => new CallbackMessageCodec(
             'abstract',
             AbstractMessageCodecFixture::class,
-            static fn(object $message): array => get_object_vars($message),
+            static fn(object $message): array => ['type' => $message::class],
             static fn(array $data): object => (object) $data,
         ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => new CallbackStampCodec(
             'interface',
             InterfaceStampCodecFixture::class,
             static fn(Stamp $stamp): array => ['type' => $stamp::class],
-            static fn(array $data): Stamp => new MessageIdStamp((string) ($data['id'] ?? 'id')),
+            static fn(array $data): Stamp => new MessageIdStamp(TestSerializer::stringField($data, 'id', 'id')),
         ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => new CallbackStampCodec(
             'abstract',
             AbstractStampCodecFixture::class,
             static fn(Stamp $stamp): array => ['type' => $stamp::class],
-            static fn(array $data): Stamp => new MessageIdStamp((string) ($data['id'] ?? 'id')),
+            static fn(array $data): Stamp => new MessageIdStamp(TestSerializer::stringField($data, 'id', 'id')),
         ))->toThrow(InvalidArgumentException::class)
         ->and(fn() => $numericMessage->encode(new TestCommand('numeric')))
         ->toThrow(UnexpectedValueException::class)
@@ -204,7 +218,7 @@ test('message codec recursively accepts only bounded JSON values', function (): 
         'recursive',
         TestCommand::class,
         static fn(TestCommand $message): array => ['payload' => $payload, 'message' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['message'] ?? '')),
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message')),
     );
     $resource = fopen('php://memory', 'rb');
     $deep = 'leaf';
@@ -234,18 +248,18 @@ test('JSON codec rejects cyclic payloads, malformed UTF-8 and nonfinite values b
     $cycle = [];
     $cycle['again'] = &$cycle;
     $invalidUtf8 = "\xB1";
-    $codec = static fn(array $data): CallbackMessageCodec => new CallbackMessageCodec(
+    $codec = static fn(mixed $value, string $key = 'value'): CallbackMessageCodec => new CallbackMessageCodec(
         'adversarial',
         TestCommand::class,
-        static fn(TestCommand $message): array => $data + ['message' => $message->value],
-        static fn(array $data): TestCommand => new TestCommand((string) ($data['message'] ?? 'decoded')),
+        static fn(TestCommand $message): array => [$key => $value, 'message' => $message->value],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message', 'decoded')),
     );
 
-    expect(fn() => $codec(['cycle' => $cycle])->encode(new TestCommand('cycle')))
+    expect(fn() => $codec($cycle, 'cycle')->encode(new TestCommand('cycle')))
         ->toThrow(UnexpectedValueException::class)
-        ->and(fn() => $codec(['value' => $invalidUtf8])->encode(new TestCommand('utf8')))
+        ->and(fn() => $codec($invalidUtf8)->encode(new TestCommand('utf8')))
         ->toThrow(UnexpectedValueException::class)
-        ->and(fn() => $codec(['value' => INF])->encode(new TestCommand('infinite')))
+        ->and(fn() => $codec(INF)->encode(new TestCommand('infinite')))
         ->toThrow(UnexpectedValueException::class);
 });
 
@@ -268,4 +282,129 @@ test('JSON serializer rejects payloads over configured depth and invalid UTF-8',
         ->toThrow(JsonException::class)
         ->and(fn() => $serializer->decode($invalidWire))
         ->toThrow(JsonException::class);
+});
+
+test('a JSON envelope at the configured depth limit is rejected before publication', function (): void {
+    $codec = new CallbackMessageCodec(
+        'bounded',
+        TestCommand::class,
+        static fn(TestCommand $message): array => ['value' => $message->value, 'metadata' => ['ready' => true]],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
+    );
+    $messages = new MessageCodecRegistry([$codec]);
+    $stamps = new StampCodecRegistry(CoreStampCodecs::all());
+    $envelope = new Envelope(new TestCommand('ok'), [new MessageIdStamp('id')]);
+    $tooShallow = new JsonEnvelopeSerializer($messages, $stamps, maximumDepth: 4);
+    $roundTrip = new JsonEnvelopeSerializer($messages, $stamps, maximumDepth: 5);
+
+    expect(fn() => $tooShallow->encode($envelope))->toThrow(JsonException::class);
+    $decoded = $roundTrip->decode($roundTrip->encode($envelope));
+    expect($decoded->message)->toEqual($envelope->message)
+        ->and($decoded->last(MessageIdStamp::class)?->id)->toBe('id');
+});
+
+test('callback message codecs reject nested JsonSerializable objects without invoking their hooks', function (): void {
+    $value = new class implements \JsonSerializable {
+        public int $calls = 0;
+
+        /** @return array{unexpected: true} */
+        #[\Override]
+        public function jsonSerialize(): array
+        {
+            $this->calls++;
+
+            return ['unexpected' => true];
+        }
+    };
+    $codec = new CallbackMessageCodec(
+        'no-object-hooks',
+        TestCommand::class,
+        static fn(TestCommand $message): array => ['nested' => ['value' => $value], 'message' => $message->value],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message')),
+    );
+    expect(fn() => $codec->encode(new TestCommand('test')))->toThrow(UnexpectedValueException::class)
+        ->and($value->calls)->toBe(0);
+});
+
+test('codec aliases reject malformed text and retain valid multibyte aliases', function (): void {
+    $message = static fn(string $alias): CallbackMessageCodec => new CallbackMessageCodec(
+        $alias,
+        TestCommand::class,
+        static fn(TestCommand $value): array => ['value' => $value->value],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
+    );
+    $stamp = static fn(string $alias): CallbackStampCodec => new CallbackStampCodec(
+        $alias,
+        MessageIdStamp::class,
+        static fn(MessageIdStamp $value): array => ['id' => $value->id],
+        static fn(array $data): MessageIdStamp => new MessageIdStamp(TestSerializer::stringField($data, 'id')),
+    );
+
+    expect(fn() => $message("invalid\xFF"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $stamp("invalid\xFF"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $message("invalid\n"))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $stamp("invalid\0"))->toThrow(InvalidArgumentException::class);
+
+    $messages = new MessageCodecRegistry([$message('message-é')]);
+    $stamps = new StampCodecRegistry([$stamp('stamp-é')]);
+    $serializer = new JsonEnvelopeSerializer($messages, $stamps);
+    $envelope = $serializer->decode($serializer->encode(new Envelope(
+        new TestCommand('value'),
+        [new MessageIdStamp('id')],
+    )));
+    expect($envelope->message)->toEqual(new TestCommand('value'))
+        ->and($envelope->last(MessageIdStamp::class)?->id)->toBe('id');
+});
+
+test('custom message codecs cannot bypass the JSON value boundary', function (): void {
+    $value = new class implements \JsonSerializable {
+        public int $calls = 0;
+
+        /** @return array{unexpected: true} */
+        #[\Override]
+        public function jsonSerialize(): array
+        {
+            $this->calls++;
+
+            return ['unexpected' => true];
+        }
+    };
+    $codec = new class($value) implements MessageCodec {
+        public function __construct(private readonly object $value) {}
+
+        #[\Override]
+        public function alias(): string
+        {
+            return 'custom';
+        }
+
+        /** @throws UnexpectedValueException */
+        #[\Override]
+        public function decode(array $payload): object
+        {
+            return new TestCommand(TestSerializer::stringField($payload, 'message'));
+        }
+
+        /** @return array<string, mixed> */
+        #[\Override]
+        public function encode(object $message): array
+        {
+            return ['nested' => [$this->value], 'message' => $message::class];
+        }
+
+        /** @return class-string */
+        #[\Override]
+        public function type(): string
+        {
+            return TestCommand::class;
+        }
+    };
+    $serializer = new JsonEnvelopeSerializer(
+        new MessageCodecRegistry([$codec]),
+        new StampCodecRegistry([]),
+    );
+
+    expect(fn() => $serializer->encode(new Envelope(new TestCommand('custom'))))
+        ->toThrow(UnexpectedValueException::class)
+        ->and($value->calls)->toBe(0);
 });

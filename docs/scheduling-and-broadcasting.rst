@@ -18,7 +18,8 @@ message through ``MessageBus``.
    $scheduled = new ScheduledMessageDispatcher($factories, $bus);
    $scheduled->dispatch('billing.close-period');
 
-Only the stable key belongs in a cron table or compiled schedule. Do not
+Factory keys must contain 1 through 200 valid UTF-8 bytes without ASCII
+control characters. Only the stable key belongs in a cron table or compiled schedule. Do not
 serialize closures, service objects, or constructed mutable messages into a
 schedule manifest.
 
@@ -30,11 +31,11 @@ Broadcasting
 ------------
 
 ``Broadcast`` contains a bounded event name, one through 1000 ``Channel``
-objects, and a string-keyed payload. Event and channel names reject ASCII
-control characters. Presence channels must also be private. Payload validation
-first performs bounded JSON encoding, so cyclic or excessively deep structures
-fail safely, then enforces Omnibus JSON types and the configured encoded-byte
-limit. Objects, resources, and non-finite floats are rejected.
+objects, and a string-keyed payload. Event and channel names must contain 1 through 200 valid UTF-8 bytes
+without ASCII control characters. Presence channels must also be private. Payload validation first checks JSON-compatible types with a bounded depth
+before encoding, so cyclic or excessively deep structures fail safely and
+rejected objects cannot execute serialization hooks. Encoding then enforces
+the configured encoded-byte limit. Objects, resources, and non-finite floats are rejected.
 
 ``Broadcaster`` is the provider boundary. ``CallbackBroadcaster`` adapts a
 provider SDK without introducing a hard dependency:

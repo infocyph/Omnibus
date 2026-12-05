@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace Infocyph\Omnibus\Transport;
 
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 
 final readonly class Reservation
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function __construct(
         public string $receipt,
         public string $queue,
@@ -22,7 +26,7 @@ final readonly class Reservation
             || strlen($receipt) > 4_096
             || $messageId === ''
             || strlen($messageId) > 191
-            || preg_match('/[\x00-\x1F\x7F]/D', $messageId) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $messageId) !== 0
             || $attempt < 1
             || (($decodedEnvelope === null) === ($decodeFailure === null))
         ) {
@@ -31,6 +35,9 @@ final readonly class Reservation
         QueueName::assert($queue);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function decoded(
         string $receipt,
         string $queue,
@@ -38,9 +45,20 @@ final readonly class Reservation
         int $attempt,
         string $messageId,
     ): self {
+        $stamp = $envelope->last(MessageIdStamp::class);
+        if ($stamp instanceof MessageIdStamp && $stamp->id !== $messageId) {
+            throw new \InvalidArgumentException('Payload message identity differs from the reservation identity.');
+        }
+        if ($stamp === null) {
+            $envelope = $envelope->with(new MessageIdStamp($messageId));
+        }
+
         return new self($receipt, $queue, $attempt, $messageId, $envelope, null);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function undecodable(
         string $receipt,
         string $queue,

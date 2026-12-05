@@ -13,6 +13,7 @@ use Infocyph\Omnibus\Serialization\EnvelopeSerializer;
 use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Reservation;
 use Infocyph\Omnibus\Transport\Transport;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 
 class BrokerTransport implements Transport
@@ -22,11 +23,21 @@ class BrokerTransport implements Transport
         private readonly EnvelopeSerializer $serializer,
     ) {}
 
+    /**
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->backend->acknowledge($reservation->queue, $reservation->receipt);
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         QueueName::assert($queue);
@@ -43,14 +54,16 @@ class BrokerTransport implements Transport
             ));
         }
 
+        $deliveries = $this->backend->receive($queue, $limit, $visibilitySeconds);
+        if (count($deliveries) > $limit) {
+            throw new \UnexpectedValueException(sprintf(
+                'Broker returned more than the requested %d deliveries.',
+                $limit,
+            ));
+        }
+
         $reservations = [];
-        foreach ($this->backend->receive($queue, $limit, $visibilitySeconds) as $delivery) {
-            if (count($reservations) >= $limit) {
-                throw new \UnexpectedValueException(sprintf(
-                    'Broker returned more than the requested %d deliveries.',
-                    $limit,
-                ));
-            }
+        foreach ($deliveries as $delivery) {
             $delivery = self::delivery($delivery);
 
             try {
@@ -65,6 +78,10 @@ class BrokerTransport implements Transport
                     $delivery->messageId,
                 );
             } catch (\Throwable $failure) {
+                if ($failure instanceof CancelledException) {
+                    throw $failure;
+                }
+
                 $reservations[] = Reservation::undecodable(
                     $delivery->receipt,
                     $queue,
@@ -78,11 +95,21 @@ class BrokerTransport implements Transport
         return $reservations;
     }
 
+    /**
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->backend->reject($reservation->queue, $reservation->receipt);
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws UnsupportedBrokerCapability When the requested delay is unsupported.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -95,6 +122,13 @@ class BrokerTransport implements Transport
         $this->backend->release($reservation->queue, $reservation->receipt, $delaySeconds);
     }
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     * @throws \Exception When identifier generation fails.
+     * @throws UnsupportedBrokerCapability When the requested delay is unsupported.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);
@@ -118,6 +152,11 @@ class BrokerTransport implements Transport
         return $envelope;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \Throwable Propagated from the caller-provided backend or serializer.
+     */
+    #[\Override]
     public function size(string $queue): int
     {
         QueueName::assert($queue);
@@ -129,6 +168,9 @@ class BrokerTransport implements Transport
         return $size;
     }
 
+    /**
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function delivery(mixed $delivery): BrokerDelivery
     {
         if (!$delivery instanceof BrokerDelivery) {

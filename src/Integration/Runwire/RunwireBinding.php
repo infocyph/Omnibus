@@ -27,7 +27,7 @@ final class RunwireBinding
 
     /**
      * @var WeakMap<
-     *   Fiber<mixed, mixed, mixed, mixed>,
+     *   object,
      *   array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null}
      * >|null
      */
@@ -39,6 +39,11 @@ final class RunwireBinding
     /** @var array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null}|null */
     private ?array $rootContext = null;
 
+    /**
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws CancelledException When the bound request or scope is cancelled.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
     public function checkpoint(): void
     {
         $context = $this->context();
@@ -51,6 +56,10 @@ final class RunwireBinding
      * @template TResult
      * @param callable():TResult $callback
      * @return TResult
+     * @throws \InvalidArgumentException When the supplied timing or worker configuration is invalid.
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws CancelledException When the bound request or scope is cancelled.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
      */
     public function cleanup(callable $callback, float $maxSeconds = 5.0): mixed
     {
@@ -80,8 +89,11 @@ final class RunwireBinding
         try {
             return $this->run($callback);
         } finally {
-            $cleanupRequest->complete();
-            $this->setContext($fiber, $previous);
+            try {
+                $cleanupRequest->complete();
+            } finally {
+                $this->setContext($fiber, $previous);
+            }
         }
     }
 
@@ -114,12 +126,10 @@ final class RunwireBinding
             return null;
         }
 
-        $remaining = array_values(array_filter([
-            $context['request']?->cancellation->deadline()->remainingSeconds(),
-            $context['scope']?->cancellation()->deadline()->remainingSeconds(),
-        ], static fn(?float $seconds): bool => $seconds !== null));
+        $request = $context['request']?->cancellation->deadline()->remainingSeconds();
+        $scope = $context['scope']?->cancellation()->deadline()->remainingSeconds();
 
-        return $remaining === [] ? null : min($remaining);
+        return $request === null ? $scope : ($scope === null ? $request : min($request, $scope));
     }
 
     public function request(): ?RequestContext
@@ -131,6 +141,9 @@ final class RunwireBinding
      * @template TResult
      * @param callable():TResult $callback
      * @return TResult
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws CancelledException When the bound request or scope is cancelled.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
      */
     public function run(callable $callback): mixed
     {
@@ -202,6 +215,12 @@ final class RunwireBinding
         $this->contextProvider = $provider;
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied timing or worker configuration is invalid.
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws CancelledException When the bound request or scope is cancelled.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
     public function sleep(float $seconds): void
     {
         if (!is_finite($seconds) || $seconds < 0.0) {
@@ -213,7 +232,7 @@ final class RunwireBinding
 
         $context = $this->context();
         if ($context === null) {
-            usleep((int) min(PHP_INT_MAX, ceil($seconds * 1_000_000)));
+            usleep((int) min(PHP_INT_MAX, ceil($seconds * 1_000_000.0)));
 
             return;
         }
@@ -225,7 +244,7 @@ final class RunwireBinding
         ) {
             $context['scope']->sleep($seconds);
         } else {
-            usleep((int) min(PHP_INT_MAX, ceil($seconds * 1_000_000)));
+            usleep((int) min(PHP_INT_MAX, ceil($seconds * 1_000_000.0)));
         }
         $this->assertContext($context['runtime'], $context['request'], $context['scope'], $context['generationKey']);
     }
@@ -234,6 +253,9 @@ final class RunwireBinding
      * @template TResult
      * @param callable():TResult $callback
      * @return TResult
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws CancelledException When the bound request or scope is cancelled.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
      */
     public function withRunwire(
         RuntimeContext $runtime,
@@ -291,6 +313,11 @@ final class RunwireBinding
         }
     }
 
+    /**
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws CancelledException When the bound request or scope is cancelled.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
     private function assertContext(
         RuntimeContext $runtime,
         ?RequestContext $request,
@@ -322,7 +349,10 @@ final class RunwireBinding
         }
     }
 
-    /** @param array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null} $current */
+    /**
+     * @param array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null} $current
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     */
     private function assertNestedContext(
         array $current,
         RuntimeContext $runtime,
@@ -364,10 +394,9 @@ final class RunwireBinding
     }
 
     /**
-     * @param Fiber<mixed, mixed, mixed, mixed>|null $fiber
      * @param array{runtime:RuntimeContext,request:RequestContext|null,scope:CoroutineScope|null,generationKey:string|null}|null $context
      */
-    private function setContext(?Fiber $fiber, ?array $context): void
+    private function setContext(?object $fiber, ?array $context): void
     {
         if ($fiber === null) {
             $this->rootContext = $context;

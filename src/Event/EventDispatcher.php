@@ -16,6 +16,14 @@ final readonly class EventDispatcher implements EventDispatcherInterface
         private ?MessageBus $bus = null,
     ) {}
 
+    /**
+     * @throws QueuedListenerNotConfigured When a queued listener has no configured bus.
+     * @throws \UnexpectedValueException When the supplied data has an unexpected shape.
+     * @throws \LogicException When the host runtime state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When host cancellation occurs.
+     * @throws \Throwable Propagated from the supplied callback or adapter.
+     */
+    #[\Override]
     public function dispatch(object $event): object
     {
         foreach ($this->listeners->getListenersForEvent($event) as $listener) {

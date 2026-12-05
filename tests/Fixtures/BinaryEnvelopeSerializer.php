@@ -13,11 +13,18 @@ final readonly class BinaryEnvelopeSerializer implements EnvelopeSerializer
 
     public function __construct(private EnvelopeSerializer $inner) {}
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function make(): self
     {
         return new self(TestSerializer::make());
     }
 
+    /**
+     * @throws \UnexpectedValueException
+     */
+    #[\Override]
     public function decode(string $payload): Envelope
     {
         if (!str_starts_with($payload, self::PREFIX)) {
@@ -27,6 +34,7 @@ final readonly class BinaryEnvelopeSerializer implements EnvelopeSerializer
         return $this->inner->decode(substr($payload, strlen(self::PREFIX)));
     }
 
+    #[\Override]
     public function encode(Envelope $envelope): string
     {
         return self::PREFIX . $this->inner->encode($envelope);

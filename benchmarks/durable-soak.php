@@ -46,9 +46,14 @@ try {
                 'soak.v1',
                 DurableSoakMessage::class,
                 static fn(DurableSoakMessage $message): array => ['sequence' => $message->sequence],
-                static fn(array $data): DurableSoakMessage => new DurableSoakMessage(
-                    (int) ($data['sequence'] ?? -1),
-                ),
+                static function (array $data): DurableSoakMessage {
+                    $sequence = $data['sequence'] ?? null;
+                    if (!is_int($sequence)) {
+                        throw new UnexpectedValueException('Invalid durable soak message sequence.');
+                    }
+
+                    return new DurableSoakMessage($sequence);
+                },
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -88,7 +93,7 @@ try {
         'messages' => $messages,
         'consumers' => 2,
         'duration_seconds' => $elapsed,
-        'messages_per_second' => $messages / $elapsed,
+        'messages_per_second' => (float) $messages / (float) $elapsed,
         'queue_depth' => 0,
     ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL);
 } finally {

@@ -14,6 +14,12 @@ final readonly class ScheduledMessageDispatcher
         private MessageBus $bus,
     ) {}
 
+    /**
+     * @throws \LogicException
+     * @throws \Infocyph\Runwire\Exception\CancelledException
+     * @throws \Exception
+     * @throws \Throwable
+     */
     public function dispatch(string $key): Envelope
     {
         return $this->bus->dispatch($this->messages->create($key));

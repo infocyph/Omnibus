@@ -8,6 +8,9 @@ Delivery lifecycle
 Receivers reserve messages for a bounded visibility period and return
 ``Reservation`` objects. Every reservation exposes its logical message ID
 separately from the encoded envelope, including when payload decoding fails.
+Queue names and logical message IDs are bounded UTF-8 text without ASCII
+control characters; malformed text is rejected rather than silently rewritten.
+Opaque provider receipt bytes remain unchanged.
 
 ``Consumer`` applies this order:
 
@@ -57,25 +60,38 @@ Poison payloads
 ---------------
 
 Malformed JSON, oversized payloads, unknown aliases, and codec failures become
-poison reservations. The consumer stores the bounded raw payload and decode
+poison reservations. Explicit Runwire host cancellation during decoding is
+propagated instead of being treated as poison; reserved work remains recoverable
+under the transport's normal visibility or channel lifecycle. The consumer stores the bounded raw payload and decode
 error, then rejects it. Poison work is not returned to the ready queue.
 Poison and unstamped terminal failure IDs use a direct 1..191-byte identifier
-without ASCII controls; unsafe provider receipts become
-``receipt-<sha256(queue NUL receipt)>``. Decode and handler failure reasons share
+in valid UTF-8 without ASCII controls; unsafe provider receipts become
+``receipt-<sha256(queue NUL receipt)>``. Diagnostic reasons replace NUL and invalid UTF-8 bytes with the Unicode replacement
+character and retain valid UTF-8 at the byte limit, so malformed exception text
+cannot prevent persistence in text-only databases. Raw payload bytes are not
+changed. Anonymous exception class labels omit the runtime-specific source path
+and suffix; diagnostic class labels also normalize malformed text. Decode and handler failure reasons share
 the same 16384-byte bound.
 
 Failure management
 ------------------
 
-``FailureManager`` retries decoded failures only. It first acquires a bounded
+``FailureManager`` retries decoded failures only. It validates an explicit
+queue override before acquiring ownership, then acquires a bounded
 claim for the failure ID, preventing two operators from sending the same
-failure concurrently. If validation or sending fails, the claim is released;
-an abandoned claim can be reclaimed after expiry. After the sender accepts the
-message, the record is marked ``sent`` and conditionally removed. If removal
-fails, the ``sent`` state remains non-retryable and
-``FailureRemovalAfterRetryFailed`` exposes the accepted envelope. A raw failure
+failure concurrently. If local replay validation fails before invoking the
+sender, the claim is released best effort. Once a sender is invoked, an
+exception leaves the claim held until expiry because publication may have
+occurred. After the sender accepts the message, the record is marked ``sent``
+and conditionally removed. A failure to record or remove the accepted retry
+raises ``FailureRemovalAfterRetryFailed`` with the accepted envelope. When
+``sent`` was persisted, the record remains non-retryable; otherwise the
+outcome must be reconciled before reclaiming the expired claim. A raw failure
 stays inspectable until its codec is restored; it cannot be retried as an
-object.
+object. Explicit Runwire cancellation during database failure hydration
+propagates rather than appearing as registry drift. If a retry claim was
+already acquired before hydration was interrupted, its bounded lease remains
+recoverable on expiry; no publication has been attempted by the manager.
 
 Set ``claimLeaseSeconds`` longer than the sender's ordinary maximum latency. As
 with queue visibility, reclaiming an expired claim favors crash recovery and

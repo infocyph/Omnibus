@@ -36,15 +36,20 @@ final class WorkerPoolBenchmarkLifecycle implements WorkerLifecycle
         $this->stop = $stop(...);
     }
 
+    #[\Override]
     public function heartbeat(): void {}
 
+    #[\Override]
     public function stopRequested(): bool
     {
         return ($this->stop)();
     }
 }
 
-/** @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float} */
+/**
+ * @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolMeasure(callable $operation): array
 {
     $beforeUsage = getrusage();
@@ -52,22 +57,36 @@ function omnibusWorkerPoolMeasure(callable $operation): array
     $operation();
     $elapsed = (hrtime(true) - $started) / 1_000_000;
     $afterUsage = getrusage();
-    $cpuMs = (omnibusWorkerPoolCpuSeconds($afterUsage) - omnibusWorkerPoolCpuSeconds($beforeUsage)) * 1_000;
+    $cpuMs = (omnibusWorkerPoolCpuSeconds($afterUsage) - omnibusWorkerPoolCpuSeconds($beforeUsage)) * 1_000.0;
 
     return [
         'wall_ms' => $elapsed,
         'parent_cpu_ms' => $cpuMs,
-        'parent_cpu_ratio' => $elapsed > 0.0 ? $cpuMs / $elapsed : 0.0,
+        'parent_cpu_ratio' => $elapsed > 0.0 ? $cpuMs / (float) $elapsed : 0.0,
     ];
 }
 
-/** @param array<string, int> $usage */
-function omnibusWorkerPoolCpuSeconds(array $usage): float
+/**
+ * @param array<array-key, mixed>|false $usage
+ * @throws RuntimeException
+ */
+function omnibusWorkerPoolCpuSeconds(array|false $usage): float
 {
-    return ($usage['ru_utime.tv_sec'] ?? 0)
-        + (($usage['ru_utime.tv_usec'] ?? 0) / 1_000_000)
-        + ($usage['ru_stime.tv_sec'] ?? 0)
-        + (($usage['ru_stime.tv_usec'] ?? 0) / 1_000_000);
+    if ($usage === false) {
+        throw new RuntimeException('Unable to measure worker pool CPU usage.');
+    }
+
+    $userSeconds = $usage['ru_utime.tv_sec'] ?? null;
+    $userMicros = $usage['ru_utime.tv_usec'] ?? null;
+    $systemSeconds = $usage['ru_stime.tv_sec'] ?? null;
+    $systemMicros = $usage['ru_stime.tv_usec'] ?? null;
+    if (!is_int($userSeconds) || !is_int($userMicros)
+        || !is_int($systemSeconds) || !is_int($systemMicros)) {
+        throw new RuntimeException('Malformed worker pool CPU usage report.');
+    }
+
+    return (float) ($userSeconds + $systemSeconds)
+        + (float) ($userMicros + $systemMicros) / 1_000_000.0;
 }
 
 function omnibusWorkerPoolBackend(string $name): WorkerPoolBackend
@@ -79,6 +98,10 @@ function omnibusWorkerPoolBackend(string $name): WorkerPoolBackend
     };
 }
 
+/**
+ * @throws InvalidArgumentException
+ * @throws Exception
+ */
 function omnibusWorkerPoolConsumer(int $messages, ?string $report = null): Consumer
 {
     $clock = new SystemClock();
@@ -109,7 +132,10 @@ function omnibusWorkerPoolFileSize(string $path): int
     return is_file($path) ? (int) filesize($path) : 0;
 }
 
-/** @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled:int} */
+/**
+ * @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled:int}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolProcessing(string $backend, int $concurrency, int $messages): array
 {
     $report = tempnam(sys_get_temp_dir(), 'omnibus-pool-benchmark-');
@@ -162,7 +188,10 @@ function omnibusWorkerPoolProcessing(string $backend, int $concurrency, int $mes
     }
 }
 
-/** @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled_cycles:int,memory_growth_bytes:int} */
+/**
+ * @return array{measurement:array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float},handled_cycles:int,memory_growth_bytes:int}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolRecycle(string $backend, int $cycles): array
 {
     $report = tempnam(sys_get_temp_dir(), 'omnibus-pool-recycle-');
@@ -208,10 +237,13 @@ function omnibusWorkerPoolRecycle(string $backend, int $cycles): array
     }
 }
 
-/** @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float} */
+/**
+ * @return array{wall_ms:float,parent_cpu_ms:float,parent_cpu_ratio:float}
+ * @throws RuntimeException
+ */
 function omnibusWorkerPoolIdle(string $backend, float $seconds): array
 {
-    $deadline = hrtime(true) + (int) round($seconds * 1_000_000_000);
+    $deadline = hrtime(true) + (int) round($seconds * 1_000_000_000.0);
     $lifecycle = new WorkerPoolBenchmarkLifecycle(
         static fn(): bool => hrtime(true) >= $deadline,
     );

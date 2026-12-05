@@ -23,7 +23,7 @@ use Infocyph\Omnibus\Transport\TransportRegistry;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 
-require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
+require dirname(__DIR__) . '/vendor/autoload.php';
 
 final readonly class ExampleWork
 {
@@ -35,7 +35,31 @@ final readonly class ExampleWorkCompleted
     public function __construct(public string $key) {}
 }
 
+/** @throws RuntimeException */
+function requireExampleDispatcher(object $dispatcher): EventDispatcherInterface
+{
+    if (!$dispatcher instanceof EventDispatcherInterface) {
+        throw new RuntimeException('Event dispatch must respect the PSR-14 contract.');
+    }
+
+    return $dispatcher;
+}
+
+/**
+ * @param array<string,bool> $effects
+ * @param list<string> $events
+ * @param list<string> $expected
+ * @throws RuntimeException
+ */
+function assertExampleEffects(array $effects, array $events, array $expected): void
+{
+    if (count($effects) !== count($expected) || $events !== $expected) {
+        throw new RuntimeException('Example idempotent effects or event order are invalid.');
+    }
+}
+
 $clock = new class implements ClockInterface {
+    #[\Override]
     public function now(): DateTimeImmutable
     {
         return new DateTimeImmutable('now', new DateTimeZone('UTC'));
@@ -49,10 +73,7 @@ $listenerProvider = new ListenerMap([
         $events[] = $event->key;
     }],
 ]);
-$eventDispatcher = new EventDispatcher($listenerProvider);
-if (!$eventDispatcher instanceof EventDispatcherInterface) {
-    throw new RuntimeException('Event dispatch must respect the PSR-14 contract.');
-}
+$eventDispatcher = requireExampleDispatcher(new EventDispatcher($listenerProvider));
 $invoker = new HandlerInvoker(new HandlerMap([
     ExampleWork::class => static function (ExampleWork $message) use (&$effects, $eventDispatcher): void {
         if (isset($effects[$message->key])) {
@@ -78,11 +99,13 @@ $consumer = new Consumer(
 $lifecycle = new class implements WorkerLifecycle {
     public int $heartbeats = 0;
 
+    #[\Override]
     public function heartbeat(): void
     {
         $this->heartbeats++;
     }
 
+    #[\Override]
     public function stopRequested(): bool
     {
         return false;
@@ -100,8 +123,8 @@ $worker = new Worker($consumer, new WorkerOptions(
 ));
 $worker->runManaged($lifecycle);
 
-if (count($effects) !== 1 || $events !== ['same-business-key']
-    || $transport->size('work') !== 0 || $failures->all() !== []
+assertExampleEffects($effects, $events, ['same-business-key']);
+if ($transport->size('work') !== 0 || $failures->all() !== []
     || $lifecycle->heartbeats < 2) {
     throw new RuntimeException('Standalone consumer, lifecycle, event or idempotency check failed.');
 }
@@ -118,9 +141,8 @@ $failures->add(FailedMessage::decoded(
 $manager = new FailureManager($failures);
 $manager->retry('failed-example', $transport, 'work');
 $replayed = $consumer->run('work');
-if ($replayed->succeeded !== 1 || count($effects) !== 2
-    || $events !== ['same-business-key', 'replayed-business-key']
-    || $failures->find('failed-example') !== null) {
+assertExampleEffects($effects, $events, ['same-business-key', 'replayed-business-key']);
+if ($replayed->succeeded !== 1 || $failures->find('failed-example') !== null) {
     throw new RuntimeException('Failure claim/replay and idempotent recovery failed.');
 }
 

@@ -16,8 +16,8 @@ requirements. Install an optional integration only when it is selected:
 
 .. code-block:: console
 
-   composer require infocyph/dblayer:^6.0
-   composer require infocyph/cachelayer:^4.0
+   composer require infocyph/dblayer:^6.2
+   composer require infocyph/cachelayer:^4.2
 
 PCNTL and POSIX are not core installation requirements. Explicit
 ``WorkerOptions(handleSignals: true)`` requires PCNTL, while standalone

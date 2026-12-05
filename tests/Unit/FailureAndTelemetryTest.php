@@ -2,20 +2,24 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
+use DomainException;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
-use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\AttemptStamp;
 use Infocyph\Omnibus\Envelope\BatchStamp;
 use Infocyph\Omnibus\Envelope\DelayStamp;
 use Infocyph\Omnibus\Envelope\EnqueuedAtStamp;
+use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Envelope\RouteStamp;
 use Infocyph\Omnibus\Envelope\UniqueStamp;
-use Infocyph\Omnibus\Failure\FailureRemovalAfterRetryFailed;
 use Infocyph\Omnibus\Failure\FailedMessage;
-use Infocyph\Omnibus\Failure\FailureNotFound;
 use Infocyph\Omnibus\Failure\FailureManager;
+use Infocyph\Omnibus\Failure\FailureNotFound;
+use Infocyph\Omnibus\Failure\FailureRemovalAfterRetryFailed;
 use Infocyph\Omnibus\Failure\FailureRetryClaim;
 use Infocyph\Omnibus\Failure\FailureRetryClaimUnavailable;
 use Infocyph\Omnibus\Failure\FailureStore;
@@ -24,12 +28,18 @@ use Infocyph\Omnibus\Failure\UndecodableFailure;
 use Infocyph\Omnibus\Failure\WorkflowFailureRequiresRecovery;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Telemetry\ObservedExecutionScope;
+use Infocyph\Omnibus\Telemetry\ObservedFailureStore;
 use Infocyph\Omnibus\Telemetry\ObservedTransport;
 use Infocyph\Omnibus\Telemetry\TelemetrySink;
 use Infocyph\Omnibus\Testing\RecordingSender;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use Infocyph\Omnibus\Transport\Sender;
+use InvalidArgumentException;
+use JsonException;
+use Psr\Clock\ClockInterface;
+use RuntimeException;
 
 test('failure manager retries decoded messages only after a successful send', function (): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -90,7 +100,11 @@ test('failure retry claims exclude overlap, recover after expiry, and retain amb
     expect($store->releaseRetry($stale))->toBeFalse()
         ->and($store->releaseRetry($current))->toBeTrue();
 
-    $failingSender = new class implements \Infocyph\Omnibus\Transport\Sender {
+    $failingSender = new class implements Sender {
+        /**
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             throw new RuntimeException(sprintf(
@@ -210,18 +224,25 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
     $store = new class($failure) implements FailureStore {
         public function __construct(private readonly FailedMessage $failure) {}
 
+        #[\Override]
         public function add(FailedMessage $failure): void {}
 
+        #[\Override]
         public function all(int $limit = 100): array
         {
             return $limit > 0 ? [$this->failure] : [];
         }
 
+        #[\Override]
         public function clear(): int
         {
             return 0;
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         */
+        #[\Override]
         public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
         {
             return new FailureRetryClaim(
@@ -231,31 +252,39 @@ test('post-send failure removal is explicit and failure reasons are bounded', fu
             );
         }
 
+        #[\Override]
         public function find(string $id): ?FailedMessage
         {
             return $id === $this->failure->id ? $this->failure : null;
         }
 
+        #[\Override]
         public function prune(DateTimeImmutable $before): int
         {
             return $before > $this->failure->failedAt ? 1 : 0;
         }
 
+        #[\Override]
         public function markRetrySent(FailureRetryClaim $claim): bool
         {
             return $claim->failure->id === $this->failure->id;
         }
 
+        #[\Override]
         public function remove(string $id): bool
         {
-            return $id === $this->failure->id && false;
+            unset($id);
+
+            return false;
         }
 
+        #[\Override]
         public function removeRetried(FailureRetryClaim $claim): bool
         {
             return $claim->token === '';
         }
 
+        #[\Override]
         public function releaseRetry(FailureRetryClaim $claim): bool
         {
             return $claim->token !== '';
@@ -307,6 +336,7 @@ test('telemetry decorators expose queue and execution measurements only when sel
             $this->metrics = &$metrics;
         }
 
+        #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
             $this->metrics[] = sprintf('%s:%s:%d', $metric, (string) $value, count($attributes));
@@ -339,6 +369,10 @@ test('telemetry decorators expose queue and execution measurements only when sel
 
 test('telemetry exporter failures never change queue failure or handler outcomes', function (): void {
     $telemetry = new class implements TelemetrySink {
+        /**
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void
         {
             throw new RuntimeException(sprintf(
@@ -356,7 +390,7 @@ test('telemetry exporter failures never change queue failure or handler outcomes
     $transport->acknowledge($reservation);
 
     $store = new InMemoryFailureStore();
-    $observedFailures = new Infocyph\Omnibus\Telemetry\ObservedFailureStore($store, $telemetry);
+    $observedFailures = new ObservedFailureStore($store, $telemetry);
     $observedFailures->add(FailedMessage::decoded(
         'failed',
         'work',
@@ -370,7 +404,7 @@ test('telemetry exporter failures never change queue failure or handler outcomes
 
     expect($transport->size('work'))->toBe(0)
         ->and($store->find('failed'))->not->toBeNull()
-        ->and(fn() => $scope->run(
+        ->and(fn(): mixed => $scope->run(
             new Envelope(new TestCommand('handler')),
             static fn() => throw new DomainException('original handler failure'),
         ))->toThrow(DomainException::class, 'original handler failure')
@@ -378,4 +412,137 @@ test('telemetry exporter failures never change queue failure or handler outcomes
             new Envelope(new TestCommand('success')),
             static fn(): string => 'result',
         ))->toBe('result');
+});
+
+test('telemetry clock failures do not prevent publication or reservation settlement', function (bool $throws): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $telemetryClock = new class($throws) implements ClockInterface {
+        public function __construct(private readonly bool $throws) {}
+
+        /** @throws RuntimeException */
+        #[\Override]
+        public function now(): DateTimeImmutable
+        {
+            if ($this->throws) {
+                throw new RuntimeException('Telemetry clock unavailable.');
+            }
+
+            return new DateTimeImmutable('1969-12-31T23:59:59+00:00');
+        }
+    };
+    $telemetry = new class implements TelemetrySink {
+        /** @var list<string> */
+        public array $metrics = [];
+
+        #[\Override]
+        public function record(string $metric, float|int $value, array $attributes = []): void
+        {
+            $this->metrics[] = sprintf('%s:%s:%d', $metric, (string) $value, count($attributes));
+        }
+    };
+    $inner = new InMemoryTransport($clock);
+    $transport = new ObservedTransport($inner, $telemetry, $telemetryClock, 'memory');
+    $sent = $transport->send(new Envelope(new TestCommand('safe')), 'work');
+    expect($sent->last(EnqueuedAtStamp::class))->toBeNull();
+
+    $inner->send(new Envelope(new TestCommand('stamped'), [new EnqueuedAtStamp(1)]), 'work');
+    $reservations = [...$transport->receive('work', 2)];
+    expect($reservations)->toHaveCount(2);
+    foreach ($reservations as $reservation) {
+        $transport->acknowledge($reservation);
+    }
+
+    expect($transport->size('work'))->toBe(0)
+        ->and($telemetry->metrics)->toContain('queue.enqueued:1:2', 'queue.received:2:2', 'queue.acknowledged:1:2')
+        ->and(array_filter($telemetry->metrics, static fn(string $metric): bool => str_starts_with($metric, 'queue.age_ms:')))->toBe([]);
+})->with([false, true]);
+
+test('failure reasons remain valid bounded database text without modifying raw payloads', function (): void {
+    $reason = "invalid\xFF\0reason";
+    $payload = "\x00\xFFraw";
+    $decode = new DecodeFailure($payload, JsonException::class, $reason);
+    $failure = FailedMessage::undecodable(
+        'invalid-reason',
+        'work',
+        $payload,
+        1,
+        new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+        JsonException::class,
+        $reason,
+    );
+    expect($decode->reason)->toBe("invalid\u{FFFD}\u{FFFD}reason")
+        ->and($failure->reason)->toBe($decode->reason)
+        ->and($failure->payload)->toBe($payload)
+        ->and($decode->payload)->toBe($payload);
+
+    $long = new DecodeFailure($payload, JsonException::class, str_repeat('é', 8_191) . '€');
+    expect(preg_match('//u', $long->reason))->toBe(1)
+        ->and(strlen($long->reason))->toBeLessThanOrEqual(16_384)
+        ->and($long->reason)->toStartWith(str_repeat('é', 8_191));
+});
+
+test('anonymous failure classes omit runtime-specific source paths', function (): void {
+    $exception = new class('failure') extends RuntimeException {};
+    $decode = DecodeFailure::fromThrowable('raw', $exception);
+    $failure = FailedMessage::undecodable(
+        'anonymous-class',
+        'work',
+        'raw',
+        1,
+        new DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+        $exception::class,
+        $exception->getMessage(),
+    );
+    expect($decode->failureClass)->toBe(RuntimeException::class . '@anonymous')
+        ->and($failure->failureClass)->toBe($decode->failureClass)
+        ->and($failure->reason)->toBe('failure')
+        ->and($failure->payload)->toBe('raw');
+});
+
+test('in-memory failure listing preserves insertion order and list keys within the requested limit', function (): void {
+    $store = new InMemoryFailureStore();
+    $now = new DateTimeImmutable('2026-01-01T00:00:00+00:00');
+    foreach (['third', 'first', 'second'] as $id) {
+        $store->add(FailedMessage::decoded(
+            $id,
+            'work',
+            new Envelope(new TestCommand($id)),
+            1,
+            $now,
+            RuntimeException::class,
+            'failed',
+        ));
+    }
+
+    expect(array_keys($store->all(2)))->toBe([0, 1])
+        ->and(array_map(static fn(FailedMessage $failure): string => $failure->id, $store->all(2)))
+        ->toBe(['third', 'first'])
+        ->and($store->all())->toHaveCount(3);
+});
+
+test('execution metrics omit anonymous class source paths and process-local suffixes', function (): void {
+    $sink = new class implements TelemetrySink {
+        /** @var array<string, array<string, bool|float|int|string>> */
+        public array $attributes = [];
+
+        #[\Override]
+        public function record(string $metric, float|int $value, array $attributes = []): void
+        {
+            unset($value);
+            $this->attributes[$metric] = $attributes;
+        }
+    };
+    $scope = new ObservedExecutionScope(new DirectExecutionScope(), $sink);
+    $message = new class {};
+    $failure = new class('handler failed') extends RuntimeException {};
+
+    expect(fn(): mixed => $scope->run(new Envelope($message), static fn(): never => throw $failure))
+        ->toThrow(RuntimeException::class, 'handler failed')
+        ->and($sink->attributes['queue.processing.failed'])->toBe([
+            'message' => 'class@anonymous',
+            'failure' => RuntimeException::class . '@anonymous',
+        ])
+        ->and($sink->attributes['queue.processing.duration_ms'])->toBe([
+            'message' => 'class@anonymous',
+        ]);
 });

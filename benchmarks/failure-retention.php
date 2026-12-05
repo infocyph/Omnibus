@@ -53,13 +53,13 @@ $beforePrune = hrtime(true);
 $pruned = $store->prune($clock->now());
 $pruneSeconds = (hrtime(true) - $beforePrune) / 1_000_000_000;
 $remaining = $connection->scalar('SELECT COUNT(*) FROM omnibus_failures');
-if ($pruned !== $depth - 2 || (int) $remaining !== 2
+if ($pruned !== $depth - 2 || !in_array($remaining, [2, '2'], true)
     || $store->find('history-0000000') === null || $store->find('history-0000001') === null) {
     throw new RuntimeException('Retention pruned or retained the wrong retry/claim rows.');
 }
 if (!$store->releaseRetry($active) || $store->prune($clock->now()) !== 1
     || !$store->removeRetried($sent)
-    || (int) $connection->scalar('SELECT COUNT(*) FROM omnibus_failures') !== 0) {
+    || !in_array($connection->scalar('SELECT COUNT(*) FROM omnibus_failures'), [0, '0'], true)) {
     throw new RuntimeException('Released or sent rows were not conditionally reconciled.');
 }
 

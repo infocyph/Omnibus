@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Infocyph\Omnibus\Envelope\HandledStamp;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
 use Infocyph\Omnibus\Handler\HandlerMap;
+use Infocyph\Omnibus\Integration\Runwire\RunwireBinding;
 use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Transport\SyncTransport;
@@ -14,11 +15,21 @@ use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
 
-require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
+require dirname(__DIR__) . '/vendor/autoload.php';
 
 final readonly class ExampleForwardedMessage
 {
-    public function __construct(public int $value) {}
+    public function __construct(
+        public int $value,
+    ) {}
+}
+
+/** @throws RuntimeException */
+function assertNoExampleHostContext(RunwireBinding $binding, string $message): void
+{
+    if ($binding->request() !== null || $binding->runtime() !== null) {
+        throw new RuntimeException($message);
+    }
 }
 
 $bus = new MessageBus(
@@ -67,9 +78,7 @@ try {
     $request->complete();
 }
 
-if ($binding->request() !== null || $binding->runtime() !== null) {
-    throw new RuntimeException('Host context leaked after forwarding.');
-}
+assertNoExampleHostContext($binding, 'Host context leaked after forwarding.');
 
 for ($index = 0; $index < 100; $index++) {
     $next = RequestContext::create($runtime);
@@ -88,8 +97,6 @@ for ($index = 0; $index < 100; $index++) {
         $next->complete();
     }
 }
-if ($binding->request() !== null || $binding->runtime() !== null) {
-    throw new RuntimeException('Persistent-host binding was not cleared.');
-}
+assertNoExampleHostContext($binding, 'Persistent-host binding was not cleared.');
 
 fwrite(STDOUT, "runwire-forwarding-ok\n");

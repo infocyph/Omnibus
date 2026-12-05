@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Infocyph\Omnibus\Consumer;
 
 use Infocyph\Omnibus\Envelope\Envelope;
-use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
-use Infocyph\Omnibus\Failure\FailureInput;
 use Infocyph\Omnibus\Failure\FailureStore;
 use Infocyph\Omnibus\Handler\HandlerContext;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
@@ -15,6 +13,7 @@ use Infocyph\Omnibus\Integration\Runwire\RunwireBinding;
 use Infocyph\Omnibus\Retry\RetryStrategy;
 use Infocyph\Omnibus\Transport\Receiver;
 use Infocyph\Omnibus\Transport\Reservation;
+use Infocyph\Omnibus\Workflow\WorkflowDispatchUnconfirmed;
 use Infocyph\Runwire\Coroutine\CoroutineScope;
 use Infocyph\Runwire\RequestContext;
 use Infocyph\Runwire\RuntimeContext;
@@ -27,7 +26,10 @@ final readonly class Consumer
 
     private RunwireBinding $runwire;
 
-    /** @param (\Closure(): FailureStore)|null $failureStoreResolver */
+    /**
+     * @param (\Closure(): FailureStore)|null $failureStoreResolver
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
+     */
     public function __construct(
         private Receiver $receiver,
         private HandlerInvoker $invoker,
@@ -43,6 +45,12 @@ final readonly class Consumer
         $this->runwire = $runwire ?? new RunwireBinding();
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
+     */
     public function run(
         string $queue = 'default',
         int $limit = 1,
@@ -58,6 +66,11 @@ final readonly class Consumer
         return $this->runwire;
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     public function withRunwire(
         RuntimeContext $runtime,
         callable $callback,
@@ -67,6 +80,12 @@ final readonly class Consumer
         return $this->runwire->withRunwire($runtime, $callback, $request, $scope);
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
+     */
     private function consume(string $queue, int $limit, float $visibilitySeconds): ConsumerResult
     {
         $received = $succeeded = $released = $failed = 0;
@@ -77,7 +96,7 @@ final readonly class Consumer
             $decodeFailure = $reservation->decodingFailure();
             if ($decodeFailure !== null) {
                 $this->failureStore()->add(FailedMessage::undecodable(
-                    FailureInput::id($reservation->messageId, $reservation->queue, $reservation->receipt),
+                    $reservation->messageId,
                     $reservation->queue,
                     $decodeFailure->payload,
                     $reservation->attempt,
@@ -127,17 +146,25 @@ final readonly class Consumer
         return new ConsumerResult($received, $succeeded, $released, $failed);
     }
 
+    /**
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     private function failureStore(): FailureStore
     {
         return $this->failures instanceof \Closure ? ($this->failures)() : $this->failures;
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     private function settleFailure(
         \Throwable $exception,
         Reservation $reservation,
         Envelope $envelope,
     ): bool {
-        if ($this->runwire->isHostCancellation($exception)) {
+        if ($exception instanceof WorkflowDispatchUnconfirmed || $this->runwire->isHostCancellation($exception)) {
             throw $exception;
         }
 
@@ -151,12 +178,8 @@ final readonly class Consumer
             return true;
         }
 
-        $messageIdStamp = $envelope->last(MessageIdStamp::class);
-        $messageId = $messageIdStamp instanceof MessageIdStamp
-            ? $messageIdStamp->id
-            : FailureInput::id('', $reservation->queue, $reservation->receipt);
         $this->failureStore()->add(FailedMessage::decoded(
-            $messageId,
+            $reservation->messageId,
             $reservation->queue,
             $envelope,
             $reservation->attempt,

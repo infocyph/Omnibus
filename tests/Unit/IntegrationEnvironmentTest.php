@@ -2,7 +2,11 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use Closure;
 use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
+use RuntimeException;
 
 /**
  * @param array<string,string|null> $environment

@@ -41,6 +41,9 @@ SH;
     fclose($pipes[2]);
     $status = proc_close($process);
 
+    if (!is_string($stderr)) {
+        throw new RuntimeException('Unable to read portable-core probe diagnostics.');
+    }
     expect($status)->toBe(0, $stderr)
         ->and($stdout)->toContain('portable-core-ok');
 });

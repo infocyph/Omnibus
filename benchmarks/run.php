@@ -54,7 +54,7 @@ function measure(int $iterations, callable $operation): array
     return [
         'iterations' => $iterations,
         'total_ms' => $elapsed / 1_000_000,
-        'operations_per_second' => $iterations / ($elapsed / 1_000_000_000),
+        'operations_per_second' => (float) $iterations / ((float) $elapsed / 1_000_000_000.0),
         'ns_per_operation' => $elapsed / $iterations,
     ];
 }
@@ -73,7 +73,7 @@ function measureWithoutWarmup(int $iterations, callable $operation): array
     return [
         'iterations' => $iterations,
         'total_ms' => $elapsed / 1_000_000,
-        'operations_per_second' => $iterations / ($elapsed / 1_000_000_000),
+        'operations_per_second' => (float) $iterations / ((float) $elapsed / 1_000_000_000.0),
         'ns_per_operation' => $elapsed / $iterations,
     ];
 }
@@ -108,7 +108,14 @@ $serializer = new JsonEnvelopeSerializer(
             'benchmark.v1',
             BenchmarkMessage::class,
             static fn(BenchmarkMessage $item): array => ['value' => $item->value],
-            static fn(array $data): BenchmarkMessage => new BenchmarkMessage((int) ($data['value'] ?? 0)),
+            static function (array $data): BenchmarkMessage {
+                $value = $data['value'] ?? null;
+                if (!is_int($value)) {
+                    throw new UnexpectedValueException('Invalid benchmark message value.');
+                }
+
+                return new BenchmarkMessage($value);
+            },
         ),
     ]),
     new StampCodecRegistry(CoreStampCodecs::all()),

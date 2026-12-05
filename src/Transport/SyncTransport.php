@@ -14,6 +14,13 @@ final readonly class SyncTransport implements Sender
 {
     public function __construct(private HandlerInvoker $invoker) {}
 
+    /**
+     * @throws UnsupportedDelay
+     * @throws \InvalidArgumentException
+     * @throws \Infocyph\Omnibus\Handler\AmbiguousHandler
+     * @throws \Infocyph\Omnibus\Handler\HandlerNotFound
+     */
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         $delay = $envelope->last(DelayStamp::class);

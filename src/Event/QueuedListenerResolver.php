@@ -6,7 +6,10 @@ namespace Infocyph\Omnibus\Event;
 
 final readonly class QueuedListenerResolver
 {
-    /** @param array<class-string<ShouldQueue>, callable> $listeners */
+    /**
+     * @param array<class-string<ShouldQueue>, callable> $listeners
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $listeners)
     {
         foreach ($listeners as $type => $listener) {
@@ -14,6 +17,9 @@ final readonly class QueuedListenerResolver
         }
     }
 
+    /**
+     * @throws QueuedListenerNotConfigured
+     */
     public function resolve(string $listener): callable
     {
         return $this->listeners[$listener]
@@ -22,6 +28,9 @@ final readonly class QueuedListenerResolver
             );
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $type, mixed $listener): void
     {
         if (!is_string($type) || !is_a($type, ShouldQueue::class, true) || !is_callable($listener)) {

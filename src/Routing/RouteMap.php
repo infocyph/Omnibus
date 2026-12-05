@@ -9,7 +9,10 @@ final class RouteMap
     /** @var array<class-string, Route> */
     private array $resolved = [];
 
-    /** @param array<class-string, Route> $routes */
+    /**
+     * @param array<class-string, Route> $routes
+     * @throws \InvalidArgumentException
+     */
     public function __construct(private array $routes = [], private readonly Route $default = new Route())
     {
         foreach ($routes as $type => $route) {
@@ -17,8 +20,15 @@ final class RouteMap
         }
     }
 
+    /**
+     * @throws AmbiguousRoute
+     */
     public function for(object $message): Route
     {
+        if ($this->routes === []) {
+            return $this->default;
+        }
+
         $class = $message::class;
         if (isset($this->resolved[$class])) {
             return $this->resolved[$class];
@@ -33,24 +43,12 @@ final class RouteMap
             }
         }
 
-        $matched = $this->interfaceRoutes($message);
-        if ($matched !== []) {
-            $route = $matched[array_key_first($matched)];
-            foreach ($matched as $candidate) {
-                if ($candidate != $route) {
-                    throw new AmbiguousRoute(sprintf(
-                        'Multiple mapped interfaces provide conflicting routes for "%s".',
-                        $class,
-                    ));
-                }
-            }
-
-            return $this->resolved[$class] = $route;
-        }
-
-        return $this->resolved[$class] = $this->default;
+        return $this->resolved[$class] = $this->interfaceRoute($message);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateMapping(mixed $type, mixed $route): void
     {
         if (
@@ -62,18 +60,26 @@ final class RouteMap
         }
     }
 
-    /** @return array<class-string, Route> */
-    private function interfaceRoutes(object $message): array
+    /** @throws AmbiguousRoute */
+    private function interfaceRoute(object $message): Route
     {
-        $matched = [];
+        $route = null;
         $interfaces = class_implements($message);
         sort($interfaces);
         foreach ($interfaces as $type) {
-            if (isset($this->routes[$type])) {
-                $matched[$type] = $this->routes[$type];
+            $candidate = $this->routes[$type] ?? null;
+            if ($candidate === null) {
+                continue;
             }
+            if ($route !== null && $candidate != $route) {
+                throw new AmbiguousRoute(sprintf(
+                    'Multiple mapped interfaces provide conflicting routes for "%s".',
+                    $message::class,
+                ));
+            }
+            $route ??= $candidate;
         }
 
-        return $matched;
+        return $route ?? $this->default;
     }
 }

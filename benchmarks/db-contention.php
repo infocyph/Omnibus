@@ -18,6 +18,16 @@ use Psr\Clock\ClockInterface;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+/** @throws RuntimeException */
+function benchmarkWaitStatus(mixed $status): int
+{
+    if (!is_int($status)) {
+        throw new RuntimeException('Child wait returned an invalid status.');
+    }
+
+    return $status;
+}
+
 final readonly class ContentionMessage
 {
     public function __construct(public int $sequence) {}
@@ -66,9 +76,14 @@ $serializer = new JsonEnvelopeSerializer(
             'contention.v1',
             ContentionMessage::class,
             static fn(ContentionMessage $message): array => ['sequence' => $message->sequence],
-            static fn(array $data): ContentionMessage => new ContentionMessage(
-                (int) ($data['sequence'] ?? -1),
-            ),
+            static function (array $data): ContentionMessage {
+                $sequence = $data['sequence'] ?? null;
+                if (!is_int($sequence)) {
+                    throw new UnexpectedValueException('Invalid contention benchmark message sequence.');
+                }
+
+                return new ContentionMessage($sequence);
+            },
         ),
     ]),
     new StampCodecRegistry(CoreStampCodecs::all()),
@@ -115,6 +130,7 @@ try {
         $tables['queue'],
     );
     $oldClock = new class implements ClockInterface {
+        #[\Override]
         public function now(): DateTimeImmutable
         {
             return new DateTimeImmutable('-30 days');
@@ -148,7 +164,7 @@ try {
     $explainSql = $driver === 'mysql'
         ? 'EXPLAIN ANALYZE SELECT id FROM omnibus_contention_messages WHERE queue_name = ? AND available_at <= ? AND (reserved_until IS NULL OR reserved_until <= ?) ORDER BY available_at, id LIMIT 100'
         : 'EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM omnibus_contention_messages WHERE queue_name = ? AND available_at <= ? AND (reserved_until IS NULL OR reserved_until <= ?) ORDER BY available_at, id LIMIT 100';
-    $now = (int) floor(microtime(true) * 1_000_000);
+    $now = (int) floor(microtime(true) * 1_000_000.0);
     $explainStatement = $connection->getPdo()->prepare($explainSql);
     $explainStatement->execute(['contention', $now, $now]);
     $executionPlan = $explainStatement->fetchAll(PDO::FETCH_ASSOC);
@@ -224,8 +240,10 @@ try {
     }
 
     foreach ($children as $pid) {
-        pcntl_waitpid($pid, $status);
-        if (!pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
+        $status = 0;
+        $reaped = pcntl_waitpid($pid, $status);
+        $status = benchmarkWaitStatus($status);
+        if ($reaped !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
             throw new RuntimeException(sprintf('Contention worker %d failed.', $pid));
         }
     }
@@ -235,21 +253,40 @@ try {
     $workerMeanReceiveMilliseconds = [];
     $transactionStats = [];
     foreach ($reports as $report) {
-        $decoded = json_decode((string) file_get_contents($report), true, flags: JSON_THROW_ON_ERROR);
+        $json = file_get_contents($report);
+        if ($json === false) {
+            throw new RuntimeException('A contention worker report could not be read.');
+        }
+        $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         if (!is_array($decoded) || isset($decoded['error'])) {
             throw new RuntimeException('A contention worker returned an invalid report.');
         }
-        $acknowledged += (int) ($decoded['acknowledged'] ?? 0);
-        $workerCalls = (int) ($decoded['receive_calls'] ?? 0);
-        $workerNanoseconds = (int) ($decoded['total_receive_ns'] ?? 0);
+        $workerAck = $decoded['acknowledged'] ?? null;
+        $workerCalls = $decoded['receive_calls'] ?? null;
+        $workerNanoseconds = $decoded['total_receive_ns'] ?? null;
+        $workerReservations = $decoded['reservation_count'] ?? null;
+        $workerLatencies = $decoded['receive_latencies_ns'] ?? null;
+        if (!is_int($workerAck) || !is_int($workerCalls) || !is_int($workerNanoseconds)
+            || !is_int($workerReservations) || !is_array($workerLatencies)) {
+            throw new RuntimeException('A contention worker returned malformed counters.');
+        }
+        if ($workerAck < 0 || $workerCalls < 0 || $workerNanoseconds < 0
+            || $workerReservations < 0 || count($workerLatencies) !== $workerCalls) {
+            throw new RuntimeException('A contention worker returned inconsistent counters.');
+        }
+        $acknowledged += $workerAck;
         $receiveCalls += $workerCalls;
-        $reservationCount += (int) ($decoded['reservation_count'] ?? 0);
+        $reservationCount += $workerReservations;
         $totalReceiveNanoseconds += $workerNanoseconds;
         $workerMeanReceiveMilliseconds[] = $workerCalls > 0
-            ? ($workerNanoseconds / $workerCalls) / 1_000_000
+            ? (float) ($workerNanoseconds / $workerCalls) / 1_000_000.0
             : 0.0;
-        foreach ($decoded['receive_latencies_ns'] ?? [] as $latency) {
-            $receiveLatencies[] = (int) $latency;
+        /** @var mixed $latency */
+        foreach ($workerLatencies as $latency) {
+            if (!is_int($latency) || $latency < 0) {
+                throw new RuntimeException('A contention worker returned invalid latency.');
+            }
+            $receiveLatencies[] = $latency;
         }
         $transactionStats[] = $decoded['transaction_stats'] ?? [];
     }
@@ -258,7 +295,7 @@ try {
         if ($receiveLatencies === []) {
             return 0.0;
         }
-        $index = max(0, (int) ceil(count($receiveLatencies) * $ratio) - 1);
+        $index = max(0, (int) ceil((float) count($receiveLatencies) * $ratio) - 1);
 
         return $receiveLatencies[$index] / 1_000_000;
     };
@@ -269,14 +306,14 @@ try {
         'consumers' => $consumers,
         'depth' => $depth,
         'duration_seconds' => $elapsed,
-        'messages_per_second' => $acknowledged / $elapsed,
+        'messages_per_second' => (float) $acknowledged / (float) $elapsed,
         'receive_calls' => $receiveCalls,
         'reservation_count' => $reservationCount,
         'total_receive_ns' => $totalReceiveNanoseconds,
         'mean_receive_ms' => $receiveCalls > 0
-            ? ($totalReceiveNanoseconds / $receiveCalls) / 1_000_000
+            ? (float) ($totalReceiveNanoseconds / $receiveCalls) / 1_000_000.0
             : 0.0,
-        'mean_receive_ms_per_worker' => array_sum($workerMeanReceiveMilliseconds) / $consumers,
+        'mean_receive_ms_per_worker' => array_sum($workerMeanReceiveMilliseconds) / (float) $consumers,
         'receive_p50_ms' => $percentile(0.50),
         'receive_p95_ms' => $percentile(0.95),
         'receive_p99_ms' => $percentile(0.99),

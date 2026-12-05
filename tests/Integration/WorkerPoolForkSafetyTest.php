@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
 use Infocyph\Omnibus\Clock\SystemClock;
@@ -20,6 +22,8 @@ use Infocyph\Omnibus\Retry\ExponentialRetryStrategy;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use PDO;
+use RuntimeException;
 
 test('WorkerPool constructs DBLayer resources inside the forked child factory', function (): void {
     if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {

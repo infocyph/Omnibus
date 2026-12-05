@@ -8,6 +8,9 @@ final readonly class QueuedListenerHandler
 {
     public function __construct(private QueuedListenerResolver $listeners) {}
 
+    /**
+     * @throws QueuedListenerNotConfigured
+     */
     public function __invoke(QueuedListener $message): mixed
     {
         $listener = $this->listeners->resolve($message->listener);

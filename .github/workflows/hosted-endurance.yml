@@ -1,0 +1,72 @@
+name: Hosted endurance qualification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, master, develop, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omnibus-hosted-endurance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  endurance:
+    name: Endurance (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, pcntl, posix
+          coverage: none
+          tools: composer:v2
+      - name: Resolve dependencies and record execution identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/endurance
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          composer update --no-interaction --prefer-dist --no-progress --prefer-stable
+          composer check-platform-reqs
+          git rev-parse HEAD > build/endurance/revision.txt
+          php -v > build/endurance/php.txt
+          sha256sum composer.lock > build/endurance/lock.sha256
+          composer show --format=json > build/endurance/packages.json
+      - name: Exercise component recovery and worker recycling
+        shell: bash
+        run: |
+          set -euo pipefail
+          php benchmarks/consumer-soak.php 100 | tee build/endurance/consumer.json
+          php benchmarks/durable-soak.php 100 | tee build/endurance/durable.json
+          php benchmarks/workflow-soak.php 100 | tee build/endurance/workflow.json
+          php benchmarks/worker-pool.php 100 100 | tee build/endurance/worker-pool.json
+          jq -e '.messages == 10000 and .queue_depth == 0 and .memory_growth_bytes <= 4194304' build/endurance/consumer.json
+          jq -e '.messages == 10000 and .consumers == 2 and .queue_depth == 0' build/endurance/durable.json
+          jq -e '.workflows == 100 and .items == 10000 and .reconciliation_errors == 0 and .duplicate_handler_executions == 0 and .terminal_regressions == 0' build/endurance/workflow.json
+          jq -e '.recycle_target == 100 and .native_recycle_soak.handled_cycles >= 100 and .runwire_recycle_soak.handled_cycles >= 100' build/endurance/worker-pool.json
+      - name: Verify sustained Runwire request and consumer lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          php benchmarks/release-300s-soak.php 300 | tee build/endurance/persistent-runtime.json
+          jq -e '.elapsed_seconds >= 300 and .completed_jobs >= 32 and .unique_business_side_effects == 32 and .final_queue_depth == 0 and .memory_growth_after_warmup_bytes <= 16777216' build/endurance/persistent-runtime.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: omnibus-endurance-php-${{ matrix.php }}
+          path: build/endurance/
+          if-no-files-found: error
+          retention-days: 90

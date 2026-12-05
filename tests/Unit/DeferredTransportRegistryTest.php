@@ -55,13 +55,13 @@ it('does not poison a deferred transport after a factory failure', function (): 
 });
 
 it('rejects an invalid deferred transport result when it is selected', function (): void {
-    $registry = new TransportRegistry(['invalid' => static fn(): stdClass => new stdClass()]);
+    $registry = (new ReflectionClass(TransportRegistry::class))->newInstance(['invalid' => static fn(): stdClass => new stdClass()]);
     expect(fn() => $registry->get('invalid'))->toThrow(TypeError::class);
 });
 
-it('validates deferred transport names without calling factories', function (mixed $name): void {
+it('validates deferred transport names without calling factories', function (string $name): void {
     $factory = static function (): RecordingSender {
         throw new RuntimeException('Invalid transport names must be rejected before resolution.');
     };
-    expect(fn() => new TransportRegistry([$name => $factory]))->toThrow(InvalidArgumentException::class);
+    expect(fn() => (new ReflectionClass(TransportRegistry::class))->newInstance([$name => $factory]))->toThrow(InvalidArgumentException::class);
 })->with(['', '0', "bad\nname", str_repeat('a', 101)]);

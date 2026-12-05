@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Integration\Broker;
 
 final readonly class BrokerCapabilities
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public bool $delayedDelivery,
         public bool $delayedRelease,

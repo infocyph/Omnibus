@@ -1,6 +1,7 @@
 name: "Security & Standards"
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: "0 0 * * 0"
   push:
@@ -11,6 +12,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: omnibus-security-standards-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   release:
@@ -29,7 +34,6 @@ jobs:
       actions: read
       contents: read
     with:
-      php_versions: '["8.4","8.5"]'
       php_extensions: "memcached, pdo, pdo_mysql, pdo_pgsql, pdo_sqlite, redis, pdo_sqlsrv"
       fail_on_skipped_tests: true
       integration_services: '["mysql","mariadb","postgres","mssql","sqlite","redis","valkey","memcached"]'
@@ -119,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.4', '8.5']
+        php: ['8.4', '8.5', '8.6']
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
@@ -149,25 +153,25 @@ jobs:
           tools: composer:v2
       - name: Build distribution archive and independent project
         run: |
-          composer archive --format=zip --file=omnibus-3-preflight --dir="$RUNNER_TEMP"
-          archive="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'omnibus-3-preflight*.zip' -print -quit)"
-          test -n "$archive"
+          composer archive --format=zip --file=omnibus-preflight --dir="$RUNNER_TEMP"
+          archive="$RUNNER_TEMP/omnibus-preflight.zip"
+          test -f "$archive"
           mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/package" "$RUNNER_TEMP/consumer"
           unzip -q "$archive" -d "$RUNNER_TEMP/unpacked"
           manifest="$(find "$RUNNER_TEMP/unpacked" -name composer.json -print -quit)"
           test -n "$manifest"
           cp -a "$(dirname "$manifest")"/. "$RUNNER_TEMP/package/"
           test -f "$RUNNER_TEMP/package/src/MessageBus.php"
-          for forbidden in tests docs benchmarks examples .github vendor composer.lock; do
+          for forbidden in tests docs benchmarks examples .aws .github vendor composer.lock; do
             test ! -e "$RUNNER_TEMP/package/$forbidden"
           done
           cat > "$RUNNER_TEMP/consumer/composer.json" <<'JSON'
           {
             "name": "omnibus/isolated-consumer",
             "license": "proprietary",
-            "require": {"infocyph/omnibus": "^3.0@dev"},
+            "require": {"infocyph/omnibus": "^4.0"},
             "repositories": [{"type": "path", "url": "../package",
-              "options": {"symlink": false, "versions": {"infocyph/omnibus": "3.0.0-dev"}}}],
+              "options": {"symlink": false, "versions": {"infocyph/omnibus": "4.0.0"}}}],
             "minimum-stability": "stable"
           }
           JSON
@@ -180,18 +184,21 @@ jobs:
           test ! -e vendor/infocyph/omnibus/tests
           test ! -e vendor/infocyph/omnibus/docs
       - name: Run standalone example against independent production autoloader
-        run: php examples/standalone-consumer.php "$RUNNER_TEMP/consumer/vendor/autoload.php"
+        run: |
+          mkdir -p "$RUNNER_TEMP/consumer/examples"
+          cp examples/standalone-consumer.php "$RUNNER_TEMP/consumer/examples/"
+          php "$RUNNER_TEMP/consumer/examples/standalone-consumer.php"
       - name: Verify actual FastCGI request in PHP-FPM
         run: |
-          cp examples/fpm-request.php "$RUNNER_TEMP/consumer/fpm-request.php"
+          cp examples/fpm-request.php "$RUNNER_TEMP/consumer/examples/fpm-request.php"
           sudo apt-get update -qq
           sudo apt-get install -y -qq libfcgi-bin
           docker run --rm -d --name omnibus-consumer-fpm -p 127.0.0.1:9090:9000 \
             -v "$RUNNER_TEMP/consumer:/app:ro" -w /app php:8.4-fpm-alpine
           success=0
           for attempt in $(seq 1 30); do
-            response="$(SCRIPT_FILENAME=/app/fpm-request.php SCRIPT_NAME=/fpm-request.php \
-              REQUEST_METHOD=GET REQUEST_URI=/fpm-request.php SERVER_PROTOCOL=HTTP/1.1 \
+            response="$(SCRIPT_FILENAME=/app/examples/fpm-request.php SCRIPT_NAME=/examples/fpm-request.php \
+              REQUEST_METHOD=GET REQUEST_URI=/examples/fpm-request.php SERVER_PROTOCOL=HTTP/1.1 \
               DOCUMENT_ROOT=/app cgi-fcgi -bind -connect 127.0.0.1:9090 2>&1)" || {
                 sleep 1
                 continue
@@ -209,9 +216,10 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/consumer"
           composer require --update-no-dev --no-interaction --prefer-dist --no-progress \
-            "infocyph/dblayer:^6.1.4" "infocyph/cachelayer:^4.0.2" "infocyph/runwire:^3.0"
+            "infocyph/dblayer:^6.2" "infocyph/cachelayer:^4.2" "infocyph/runwire:^4.0.1"
           composer check-platform-reqs
-          php "$GITHUB_WORKSPACE/examples/runwire-forwarding.php" "$RUNNER_TEMP/consumer/vendor/autoload.php"
+          cp "$GITHUB_WORKSPACE/examples/runwire-forwarding.php" examples/runwire-forwarding.php
+          php examples/runwire-forwarding.php
       - name: Close PHP-FPM container
         if: always()
         run: docker rm -f omnibus-consumer-fpm >/dev/null 2>&1 || true
@@ -222,7 +230,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Resolve documentation dependencies

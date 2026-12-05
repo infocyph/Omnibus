@@ -6,7 +6,10 @@ namespace Infocyph\Omnibus\Integration\DBLayer;
 
 final class QueueSchema
 {
-    /** @return list<string> */
+    /**
+     * @return list<string>
+     * @throws \InvalidArgumentException
+     */
     public static function statements(
         string $driver,
         string $queueTable = 'omnibus_messages',
@@ -33,6 +36,9 @@ final class QueueSchema
         };
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function indexName(string $table, string $suffix): string
     {
         $normalized = str_replace('.', '_', $table) . '_' . $suffix . '_idx';

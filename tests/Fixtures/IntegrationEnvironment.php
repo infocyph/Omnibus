@@ -18,6 +18,7 @@ final class IntegrationEnvironment
      * @param list<string> $drivers
      * @param list<string>|null $availablePdoDrivers
      * @return list<string>
+     * @throws \RuntimeException
      */
     public static function configuredDatabaseDrivers(
         array $drivers,
@@ -59,6 +60,9 @@ final class IntegrationEnvironment
         return self::databaseConfigurationIssues($driver, $availablePdoDrivers, false) === [];
     }
 
+    /**
+     * @throws \RuntimeException
+     */
     public static function memcachedConfigured(): bool
     {
         $services = self::requiredServices();
@@ -80,7 +84,10 @@ final class IntegrationEnvironment
         return $configured;
     }
 
-    /** @return array<string,array{string,string,string,string}> */
+    /**
+     * @return array<string,array{string,string,string,string}>
+     * @throws \RuntimeException
+     */
     public static function redisBackendCases(): array
     {
         $definitions = [
@@ -94,30 +101,33 @@ final class IntegrationEnvironment
         if ($services !== [] && $required === []) {
             return [];
         }
-        if (!extension_loaded('redis') || !class_exists(\Redis::class)) {
-            if ($required !== []) {
-                throw new \RuntimeException(
-                    'Required Redis-compatible integration is unavailable: redis extension is missing.',
-                );
-            }
-
+        if (!self::redisExtensionAvailable($required !== [])) {
             return [];
         }
 
-        $candidates = $required === [] ? array_keys($definitions) : $required;
+        return self::configuredRedisCases($definitions, $required);
+    }
+
+    /**
+     * @param array<string, array{string,string,string,string}> $definitions
+     * @param list<string> $required
+     * @return array<string,array{string,string,string,string}>
+     * @throws \RuntimeException
+     */
+    private static function configuredRedisCases(array $definitions, array $required): array
+    {
+        $strict = $required !== [];
+        $candidates = $strict ? $required : array_keys($definitions);
         $configured = [];
         foreach ($candidates as $service) {
             $case = $definitions[$service];
-            $ready = self::environmentPairConfigured($case[1], $case[2]);
-            if ($required !== []) {
-                $ready = $ready && self::environmentValueConfigured($case[3]);
-            }
-            if ($ready) {
+            if (self::environmentPairConfigured($case[1], $case[2])
+                && (!$strict || self::environmentValueConfigured($case[3]))) {
                 $configured[$service] = $case;
 
                 continue;
             }
-            if (in_array($service, $required, true)) {
+            if ($strict) {
                 throw new \RuntimeException(sprintf(
                     'Required %s integration is unavailable: service configuration is missing.',
                     $service,
@@ -128,7 +138,27 @@ final class IntegrationEnvironment
         return $configured;
     }
 
-    /** @return list<string> */
+    /**
+     * @throws \RuntimeException
+     */
+    private static function redisExtensionAvailable(bool $required): bool
+    {
+        if (extension_loaded('redis') && class_exists(\Redis::class)) {
+            return true;
+        }
+        if ($required) {
+            throw new \RuntimeException(
+                'Required Redis-compatible integration is unavailable: redis extension is missing.',
+            );
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     * @throws \RuntimeException
+     */
     public static function requiredServices(): array
     {
         $manifest = getenv('INTEGRATION_SERVICES');
@@ -225,6 +255,7 @@ final class IntegrationEnvironment
      * @param list<string> $drivers
      * @param list<string> $services
      * @return list<string>
+     * @throws \RuntimeException
      */
     private static function requiredDatabaseDrivers(array $drivers, array $services): array
     {
@@ -248,4 +279,36 @@ final class IntegrationEnvironment
 
         return $required;
     }
+
+    /** @throws \RuntimeException */
+    public static function processId(): int
+    {
+        $pid = getmypid();
+        if ($pid === false) {
+            throw new \RuntimeException('Unable to resolve integration process ID.');
+        }
+
+        return $pid;
+    }
+
+
+    /** @throws \RuntimeException */
+    public static function waitStatus(mixed $status): int
+    {
+        if (!is_int($status)) {
+            throw new \RuntimeException('Child wait returned an invalid status.');
+        }
+
+        return $status;
+    }
+
+    /**
+     * @param list<string> $reports
+     * @throws \RuntimeException
+     */
+    public static function reportPath(array $reports, int $index): string
+    {
+        return $reports[$index] ?? throw new \RuntimeException('Missing parallel child report path.');
+    }
+
 }

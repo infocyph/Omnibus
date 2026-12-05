@@ -27,13 +27,20 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
     private bool $stopRequested = false;
 
+    #[\Override]
     public function requestStop(): void
     {
         $this->stopRequested = true;
         $this->beginShutdown();
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
+    #[\Override]
     public function run(
         \Closure $workerFactory,
         int $concurrency,
@@ -79,6 +86,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return hrtime(true) / 1_000_000_000;
     }
 
+    /**
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     */
     private static function waitStatus(mixed $status): int
     {
         if (!is_int($status)) {
@@ -88,6 +98,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return $status;
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function assertProcessSupport(): void
     {
         foreach ([
@@ -139,7 +152,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         $this->signalChildren(SIGTERM);
     }
 
-    /** @param array<int,int> $restarts */
+    /**
+     * @param array<int,int> $restarts
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function consumeChildExit(
         int $pid,
         ?int $status,
@@ -175,6 +191,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         );
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     */
     private function drainChildren(): void
     {
         $this->beginShutdown();
@@ -205,7 +225,11 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         $this->signalChildren(SIGKILL);
     }
 
-    /** @return array{int,int|null}|null */
+    /**
+     * @return array{int,int|null}|null
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     */
     private function pollChild(): ?array
     {
         foreach (array_keys($this->children) as $pid) {
@@ -236,6 +260,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return null;
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     */
     private function reapStoppedChild(): bool
     {
         $child = $this->pollChild();
@@ -248,10 +276,16 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return true;
     }
 
+    /** @throws \RuntimeException When a previous signal handler is invalid. */
     private function registerSignals(): void
     {
         foreach ([SIGTERM, SIGINT] as $signal) {
-            $this->previousSignalHandlers[$signal] = pcntl_signal_get_handler($signal);
+            $handler = pcntl_signal_get_handler($signal);
+            $this->previousSignalHandlers[$signal] = is_callable($handler) ? $handler : match ($handler) {
+                SIG_DFL => SIG_DFL,
+                SIG_IGN => SIG_IGN,
+                default => throw new \RuntimeException('Unable to restore an invalid previous signal handler.'),
+            };
         }
         $this->previousAsyncSignals = pcntl_async_signals();
         pcntl_async_signals(true);
@@ -259,6 +293,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         pcntl_signal(SIGINT, $this->stopFromSignal(...), false);
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function resetSignalsForChild(): void
     {
         pcntl_signal(SIGTERM, SIG_DFL);
@@ -282,12 +319,15 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
         $restarts[$slot]++;
         $this->pendingRestarts[$slot] = self::monotonicSeconds()
-            + $restartBackoffSeconds * $restarts[$slot];
+            + $restartBackoffSeconds * (float) $restarts[$slot];
 
         return null;
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function restartDueWorkers(\Closure $workerFactory): void
     {
         foreach ($this->pendingRestarts as $slot => $deadline) {
@@ -342,7 +382,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function spawn(int $slot, \Closure $workerFactory): void
     {
         $pid = pcntl_fork();
@@ -368,7 +411,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function spawnInitialWorkers(int $concurrency, \Closure $workerFactory): void
     {
         for ($slot = 0; $slot < $concurrency && !$this->stopRequested; $slot++) {
@@ -381,7 +427,12 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         $this->stopRequested = true;
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
     private function supervise(
         \Closure $workerFactory,
         int $concurrency,
@@ -421,6 +472,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     /**
      * @param array<int,int> $restarts
      * @param \Closure(int):Worker $workerFactory
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \UnexpectedValueException When the process wait returns invalid status.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
      */
     private function supervisionCycle(
         array &$restarts,
@@ -461,6 +515,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return $fatal;
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function terminateChild(int $signal): never
     {
         $pid = getmypid();

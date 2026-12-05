@@ -8,15 +8,20 @@ use Infocyph\Omnibus\Failure\FailureInput;
 
 final readonly class DecodeFailure
 {
+    public string $failureClass;
+
     public string $payload;
 
     public string $reason;
 
     public bool $truncated;
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         string $payload,
-        public string $failureClass,
+        string $failureClass,
         string $reason,
         int $maximumPayloadBytes = 262_144,
     ) {
@@ -28,9 +33,13 @@ final readonly class DecodeFailure
         $this->payload = $this->truncated
             ? substr($payload, 0, $maximumPayloadBytes)
             : $payload;
+        $this->failureClass = FailureInput::className($failureClass);
         $this->reason = FailureInput::reason($reason);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function fromThrowable(
         string $payload,
         \Throwable $failure,

@@ -15,6 +15,7 @@ use Infocyph\Omnibus\Integration\Runwire\RunwireBinding;
 use Infocyph\Omnibus\Internal\Time;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 use Infocyph\Omnibus\Serialization\EnvelopeSerializer;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 use Psr\Clock\ClockInterface;
 
@@ -22,6 +23,10 @@ final readonly class DBLayerFailureStore implements FailureStore
 {
     private string $table;
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \InvalidArgumentException When the table identifier is invalid.
+     */
     public function __construct(
         private Connection $connection,
         private EnvelopeSerializer $serializer,
@@ -33,6 +38,15 @@ final readonly class DBLayerFailureStore implements FailureStore
         $runwire?->registerConnection($connection);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \LogicException When the database or runtime state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     */
+    #[\Override]
     public function add(FailedMessage $failure): void
     {
         $kind = $failure->envelope === null ? 'raw' : 'envelope';
@@ -81,6 +95,17 @@ final readonly class DBLayerFailureStore implements FailureStore
         }, 3);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \LogicException When the database or runtime state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
+    #[\Override]
     public function all(int $limit = 100): array
     {
         if ($limit < 1 || $limit > 1_000) {
@@ -94,6 +119,19 @@ final readonly class DBLayerFailureStore implements FailureStore
         return array_values(array_map($this->hydrate(...), $rows));
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \LogicException When the database or runtime state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     * @throws \Exception When generating the retry token fails.
+     * @throws FailureNotFound When the requested failure does not exist.
+     * @throws FailureRetryClaimUnavailable When a competing retry owns the failure.
+     */
+    #[\Override]
     public function claimRetry(string $id, float $leaseSeconds = 30.0): FailureRetryClaim
     {
         if (!is_finite($leaseSeconds) || $leaseSeconds <= 0.0) {
@@ -148,11 +186,29 @@ final readonly class DBLayerFailureStore implements FailureStore
         );
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     */
+    #[\Override]
     public function clear(): int
     {
         return $this->connection->delete("DELETE FROM {$this->table}");
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \LogicException When the database or runtime state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
+    #[\Override]
     public function find(string $id): ?FailedMessage
     {
         $rows = $this->connection->select(
@@ -163,6 +219,13 @@ final readonly class DBLayerFailureStore implements FailureStore
         return isset($rows[0]) ? $this->hydrate($rows[0]) : null;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     */
+    #[\Override]
     public function markRetrySent(FailureRetryClaim $claim): bool
     {
         return $this->connection->update(
@@ -171,6 +234,14 @@ final readonly class DBLayerFailureStore implements FailureStore
         ) === 1;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     */
+    #[\Override]
     public function prune(\DateTimeImmutable $before): int
     {
         return $this->connection->delete(
@@ -179,6 +250,13 @@ final readonly class DBLayerFailureStore implements FailureStore
         );
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     */
+    #[\Override]
     public function releaseRetry(FailureRetryClaim $claim): bool
     {
         return $this->connection->update(
@@ -187,6 +265,13 @@ final readonly class DBLayerFailureStore implements FailureStore
         ) === 1;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     */
+    #[\Override]
     public function remove(string $id): bool
     {
         return $this->connection->delete(
@@ -195,6 +280,13 @@ final readonly class DBLayerFailureStore implements FailureStore
         ) === 1;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     */
+    #[\Override]
     public function removeRetried(FailureRetryClaim $claim): bool
     {
         return $this->connection->delete(
@@ -206,6 +298,7 @@ final readonly class DBLayerFailureStore implements FailureStore
     /**
      * @param array<mixed, mixed> $row
      * @return array<string, mixed>
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
      */
     private static function associative(array $row): array
     {
@@ -220,7 +313,10 @@ final readonly class DBLayerFailureStore implements FailureStore
         return $resolved;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
     private static function bool(array $row, string $key): bool
     {
         $value = $row[$key] ?? null;
@@ -244,7 +340,10 @@ final readonly class DBLayerFailureStore implements FailureStore
         throw new \UnexpectedValueException(sprintf('Failure row "%s" must be boolean.', $key));
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
     private static function int(array $row, string $key): int
     {
         $value = $row[$key] ?? null;
@@ -258,7 +357,10 @@ final readonly class DBLayerFailureStore implements FailureStore
         return (int) $value;
     }
 
-    /** @param array<string, mixed> $existing */
+    /**
+     * @param array<string, mixed> $existing
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
     private static function isNewerFailure(int $attempt, int $failedAt, array $existing): bool
     {
         $existingAttempt = self::int($existing, 'attempt');
@@ -269,7 +371,10 @@ final readonly class DBLayerFailureStore implements FailureStore
         return $failedAt > self::int($existing, 'failed_at');
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
     private static function string(array $row, string $key): string
     {
         $value = $row[$key] ?? null;
@@ -280,7 +385,16 @@ final readonly class DBLayerFailureStore implements FailureStore
         return $value;
     }
 
-    /** @return array<string, mixed>|null */
+    /**
+     * @return array<string, mixed>|null
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a database statement fails.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects the statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \LogicException When the database or runtime state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer's driver, runtime or caller-provided hooks.
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     */
     private function failureVersionForUpdate(Connection $connection, string $id): ?array
     {
         $sql = match ($connection->getDriverName()) {
@@ -297,7 +411,12 @@ final readonly class DBLayerFailureStore implements FailureStore
         return self::associative($rows[0]);
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted failure data is malformed.
+     * @throws \InvalidArgumentException When a supplied value is outside its supported range.
+     * @throws CancelledException When the host cancels failure hydration.
+     */
     private function hydrate(array $row): FailedMessage
     {
         $id = self::string($row, 'id');
@@ -341,6 +460,8 @@ final readonly class DBLayerFailureStore implements FailureStore
                     $failureClass,
                     $reason,
                 );
+            } catch (CancelledException $failure) {
+                throw $failure;
             } catch (\Throwable) {
                 // Registry drift must not make the failure store unreadable.
             }

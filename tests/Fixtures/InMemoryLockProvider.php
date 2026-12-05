@@ -24,10 +24,13 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
 
     public bool $releaseFails = false;
 
+    public bool $malformedToken = false;
+
     public ?float $lastRefreshedLease = null;
 
     public function __construct(private readonly ?ClockInterface $clock = null) {}
 
+    #[\Override]
     public function acquire(string $key, float $waitSeconds, float $leaseSeconds = 30.0): ?LockHandle
     {
         $this->acquisitions++;
@@ -38,7 +41,9 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         if (isset($this->locks[$key])) {
             return null;
         }
-        $token = hash('sha256', $key.(string) $waitSeconds.(string) $leaseSeconds);
+        $token = $this->malformedToken
+            ? "invalid\nprovider-token"
+            : hash('sha256', $key.(string) $waitSeconds.(string) $leaseSeconds);
         $this->locks[$key] = $token;
         if ($this->clock instanceof ClockInterface) {
             $this->expiresAt[$key] = $this->now() + $leaseSeconds;
@@ -47,6 +52,7 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         return new LockHandle($key, $token, leaseSeconds: $leaseSeconds);
     }
 
+    #[\Override]
     public function refresh(?LockHandle $handle, float $leaseSeconds): bool
     {
         $this->lastRefreshedLease = $leaseSeconds;
@@ -66,6 +72,10 @@ final class InMemoryLockProvider implements DetachedLeaseProvider
         return $refreshed;
     }
 
+    /**
+     * @throws \RuntimeException
+     */
+    #[\Override]
     public function release(?LockHandle $handle): void
     {
         if ($this->releaseFails) {

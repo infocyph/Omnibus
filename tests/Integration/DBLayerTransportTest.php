@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
+use DomainException;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
 use Infocyph\DBLayer\Exceptions\TransactionException;
@@ -20,6 +24,7 @@ use Infocyph\Omnibus\Integration\DBLayer\DBLayerTransport;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerWorkflowStore;
 use Infocyph\Omnibus\Integration\DBLayer\QueueSchema;
 use Infocyph\Omnibus\Integration\CacheLayer\UniqueTransport;
+use Infocyph\Omnibus\Serialization\CallbackEnvelopeSerializer;
 use Infocyph\Omnibus\Serialization\CallbackMessageCodec;
 use Infocyph\Omnibus\Serialization\CoreStampCodecs;
 use Infocyph\Omnibus\Serialization\JsonEnvelopeSerializer;
@@ -42,8 +47,22 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowNotFound;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use Infocyph\Runwire\Exception\CancelledException;
+use Infocyph\Runwire\Runtime\Enum\CancellationReason;
+use InvalidArgumentException;
+use JsonException;
+use LogicException;
+use PDO;
+use RuntimeException;
+use Throwable;
 
-/** @return array{Connection, DBLayerTransport, DBLayerFailureStore, FrozenClock, JsonEnvelopeSerializer} */
+/**
+ * @return array{Connection, DBLayerTransport, DBLayerFailureStore, FrozenClock, JsonEnvelopeSerializer}
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException
+ * @throws \InvalidArgumentException
+ * @throws \Throwable
+ */
 function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null): array
 {
     $configuration = [
@@ -70,7 +89,7 @@ function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null
                 'test.command.v1',
                 TestCommand::class,
                 static fn(TestCommand $message): array => ['value' => $message->value],
-                static fn(array $data): TestCommand => new TestCommand((string) ($data['value'] ?? '')),
+                static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
             ),
         ]),
         new StampCodecRegistry(CoreStampCodecs::all()),
@@ -89,8 +108,14 @@ function omnibusDatabaseQueue(?int $maxParams = null, ?int $maxParamBytes = null
 /**
  * Run an operation while another process holds SQLite's write lock.
  *
+ * @template T
  * @param array<string, mixed> $configuration
- * @param callable():mixed $operation
+ * @param callable():T $operation
+ * @return T
+ * @throws \RuntimeException
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \InvalidArgumentException
+ * @throws \Throwable
  */
 function omnibusWithSqliteWriteLock(array $configuration, callable $operation, int $holdMicroseconds): mixed
 {
@@ -126,16 +151,54 @@ function omnibusWithSqliteWriteLock(array $configuration, callable $operation, i
 
         return $operation();
     } finally {
-        pcntl_waitpid($pid, $status);
+        $status = 0;
+        $reaped = pcntl_waitpid($pid, $status);
+        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
         if (is_file($ready)) {
             unlink($ready);
         }
-        if (!pcntl_wifsignaled($status) || pcntl_wtermsig($status) !== SIGTERM) {
+        if ($reaped !== $pid || !pcntl_wifsignaled($status) || pcntl_wtermsig($status) !== SIGTERM) {
             throw new RuntimeException('SQLite lock holder failed.');
         }
     }
 }
 
+/**
+ * @return array{total:int,committed:int,rolled_back:int,deadlocks:int}
+ * @throws \RuntimeException
+ */
+function omnibusTransactionCounts(Connection $connection): array
+{
+    $stats = $connection->transactionStats();
+    if ($stats === []) {
+        throw new RuntimeException('Expected transaction statistics after a database operation.');
+    }
+
+    return [
+        'total' => omnibusTransactionCounter($stats, 'total'),
+        'committed' => omnibusTransactionCounter($stats, 'committed'),
+        'rolled_back' => omnibusTransactionCounter($stats, 'rolled_back'),
+        'deadlocks' => omnibusTransactionCounter($stats, 'deadlocks'),
+    ];
+}
+
+/**
+ * @param array<string, mixed> $stats
+ * @throws RuntimeException
+ */
+function omnibusTransactionCounter(array $stats, string $key): int
+{
+    $value = $stats[$key] ?? null;
+    if (!is_int($value)) {
+        throw new RuntimeException('Missing or invalid transaction statistic: ' . $key);
+    }
+
+    return $value;
+}
+
+/**
+ * @throws \RuntimeException
+ */
 function omnibusTerminateSqliteLockHolder(int $signal): never
 {
     pcntl_sigprocmask(SIG_UNBLOCK, [$signal]);
@@ -304,7 +367,7 @@ test('DBLayer alone bounds transaction retries and can succeed on a later attemp
 
                 expect($reservations)->toHaveCount(1);
 
-                $stats = $connection->transactionStats();
+                $stats = omnibusTransactionCounts($connection);
                 expect($connection->resetRuntimeStateForReuse())->toBeTrue();
                 $connection->disconnect();
 
@@ -353,7 +416,7 @@ test('DBLayer alone exhausts transaction retries without Omnibus amplification',
 
                 expect(fn() => [...$transport->receive('work')])->toThrow(TransactionException::class);
 
-                $stats = $connection->transactionStats();
+                $stats = omnibusTransactionCounts($connection);
                 expect($connection->resetRuntimeStateForReuse())->toBeTrue();
                 $connection->disconnect();
 
@@ -572,11 +635,11 @@ test('DBLayer workflow domain failures escape without transaction replay', funct
     $beforeClaim = $connection->transactionStats()['total'] ?? 0;
 
     expect(fn() => $store->claimPending($missingId))->toThrow(WorkflowNotFound::class);
-    $afterClaim = $connection->transactionStats()['total'];
+    $afterClaim = omnibusTransactionCounts($connection)['total'];
 
     expect(fn() => $store->succeed($missingId, '01MISSINGITEM0000000000000', 0))
         ->toThrow(WorkflowNotFound::class);
-    $afterTransition = $connection->transactionStats()['total'];
+    $afterTransition = omnibusTransactionCounts($connection)['total'];
 
     expect($afterClaim - $beforeClaim)->toBe(1)
         ->and($afterTransition - $afterClaim)->toBe(1)
@@ -606,11 +669,11 @@ test('DBLayer atomic settlement rolls back queue deletion unless the item is han
     $coordinator = new WorkflowCoordinator($store, $transport);
     $id = $coordinator->batch([new TestCommand('not-handled')], 'work');
     $reservation = [...$transport->receive('work', visibilitySeconds: 1)][0];
-    $transactionsBefore = $connection->transactionStats()['total'];
+    $transactionsBefore = omnibusTransactionCounts($connection)['total'];
 
     expect(fn() => $transport->acknowledgeWorkflow($reservation, $store))
         ->toThrow(WorkflowInconsistentDelivery::class);
-    $transactionsAfter = $connection->transactionStats()['total'];
+    $transactionsAfter = omnibusTransactionCounts($connection)['total'];
     $clock->advance('+2 seconds');
     expect($transport->size('work'))->toBe(1)
         ->and($store->find($id)?->status)->toBe(WorkflowStatus::Running)
@@ -639,6 +702,7 @@ test('a stale DBLayer workflow reservation cannot settle newer ownership', funct
 test('transparent transport decorators preserve DBLayer atomic workflow settlement', function (string $decorators): void {
     [$connection, $transport, , $clock, $serializer] = omnibusDatabaseQueue();
     $sink = new class implements TelemetrySink {
+        #[\Override]
         public function record(string $metric, float|int $value, array $attributes = []): void {}
     };
     $decorated = match ($decorators) {
@@ -650,6 +714,7 @@ test('transparent transport decorators preserve DBLayer atomic workflow settleme
             $clock,
             'database',
         ),
+        default => throw new InvalidArgumentException('Unknown transport decorator scenario.'),
     };
     $store = new DBLayerWorkflowStore($connection, $serializer);
     $coordinator = new WorkflowCoordinator($store, $decorated);
@@ -675,7 +740,10 @@ test('poison workflow payloads terminalize by durable message metadata without d
         'SELECT id, message_id FROM omnibus_messages WHERE queue_name = ? ORDER BY id ASC LIMIT 1',
         ['work'],
     )[0];
-    $messageId = (string) $row['message_id'];
+    $messageId = $row['message_id'] ?? null;
+    if (!is_string($messageId) || $messageId === '') {
+        throw new RuntimeException('Missing durable message identity.');
+    }
     $item = $store->findItemByMessageId($messageId)
         ?? throw new RuntimeException('Workflow item metadata was not persisted.');
     $connection->update('UPDATE omnibus_messages SET payload = ? WHERE id = ?', ['{broken', $row['id']]);
@@ -820,4 +888,106 @@ test('DBLayer pruning preserves in-flight and sent retry reconciliation state', 
         ->and($failures->releaseRetry($active))->toBeTrue()
         ->and($failures->prune($clock->now()))->toBe(1)
         ->and($failures->removeRetried($sent))->toBeTrue();
+});
+
+test('database decode cancellation leaves the reservation recoverable after visibility expiry', function (): void {
+    [$connection, $transport, $failures, $clock, $serializer] = omnibusDatabaseQueue();
+    $failure = new CancelledException(CancellationReason::HOST_CANCELLED);
+    $cancelled = new CallbackEnvelopeSerializer(
+        static fn(): never => throw $failure,
+        $serializer->encode(...),
+    );
+    $interrupted = new DBLayerTransport($connection, $cancelled, $clock);
+    $transport->send(new Envelope(new TestCommand('recover')), 'work');
+
+    expect(fn() => [...$interrupted->receive('work', 1, 1.0)])->toThrow(CancelledException::class)
+        ->and($transport->size('work'))->toBe(0)
+        ->and($failures->all())->toBe([]);
+    $clock->advance('+2 seconds');
+    $reservation = [...$transport->receive('work')][0];
+    expect($reservation->attempt)->toBe(2)
+        ->and($reservation->envelope()->message)->toEqual(new TestCommand('recover'));
+    $transport->acknowledge($reservation);
+    expect($transport->size('work'))->toBe(0);
+});
+
+test('DBLayer workflow creation rolls back earlier insert chunks after a later failure', function (): void {
+    [$connection, , , , $serializer] = omnibusDatabaseQueue(16);
+    $store = new DBLayerWorkflowStore($connection, $serializer);
+    $workflowId = 'chunk-rollback';
+    $envelope = new Envelope(new TestCommand('duplicate'), [new MessageIdStamp('chunk-duplicate')]);
+
+    expect(fn() => $store->createBatch($workflowId, [$envelope, $envelope], 'work'))
+        ->toThrow(TransactionException::class)
+        ->and($store->find($workflowId))->toBeNull()
+        ->and($store->findItemByMessageId('chunk-duplicate'))->toBeNull();
+
+    $store->createBatch($workflowId, [$envelope], 'work');
+    expect($store->find($workflowId)?->total)->toBe(1)
+        ->and($store->claimPending($workflowId))->toHaveCount(1);
+});
+
+test('DBLayer rejects mismatched stored workflow message identities before dispatch', function (): void {
+    [$connection, , , , $serializer] = omnibusDatabaseQueue();
+    $store = new DBLayerWorkflowStore($connection, $serializer);
+    $workflowId = 'identity-corruption';
+    $store->createBatch($workflowId, [
+        new Envelope(new TestCommand('work'), [new MessageIdStamp('original-message')]),
+    ], 'work');
+    $connection->update(
+        'UPDATE omnibus_workflow_items SET message_id = ? WHERE workflow_id = ?',
+        ['corrupt-message', $workflowId],
+    );
+
+    expect(fn() => $store->findItemByMessageId('corrupt-message'))
+        ->toThrow(\UnexpectedValueException::class)
+        ->and(fn() => $store->claimPending($workflowId))->toThrow(TransactionException::class);
+
+    $connection->update(
+        'UPDATE omnibus_workflow_items SET message_id = ? WHERE workflow_id = ?',
+        ['original-message', $workflowId],
+    );
+    $claims = $store->claimPending($workflowId);
+    expect($claims)->toHaveCount(1)
+        ->and($claims[0]->item->envelope->last(MessageIdStamp::class)?->id)->toBe('original-message');
+});
+
+test('failure-store decoding propagates host cancellation and retains bounded retry ownership', function (): void {
+    [$connection, , $failures, $clock, $serializer] = omnibusDatabaseQueue();
+    $failure = new CancelledException(CancellationReason::HOST_CANCELLED);
+    $cancelled = new CallbackEnvelopeSerializer(
+        static fn(): never => throw $failure,
+        $serializer->encode(...),
+    );
+    $interrupted = new DBLayerFailureStore($connection, $cancelled, clock: $clock);
+    $failures->add(FailedMessage::decoded(
+        'cancelled-hydration',
+        'work',
+        new Envelope(new TestCommand('recover')),
+        1,
+        $clock->now(),
+        RuntimeException::class,
+        'failed',
+    ));
+
+    expect(fn() => $interrupted->find('cancelled-hydration'))->toThrow(CancelledException::class)
+        ->and(fn() => $interrupted->all())->toThrow(CancelledException::class)
+        ->and(fn() => $interrupted->claimRetry('cancelled-hydration', 1.0))->toThrow(CancelledException::class)
+        ->and(fn() => $failures->claimRetry('cancelled-hydration', 1.0))->toThrow(FailureRetryClaimUnavailable::class);
+
+    $clock->advance('+2 seconds');
+    $claim = $failures->claimRetry('cancelled-hydration', 1.0);
+    expect($claim->failure->envelope?->message)->toEqual(new TestCommand('recover'))
+        ->and($failures->releaseRetry($claim))->toBeTrue();
+});
+
+test('database workflow creation rejects malformed text identifiers before persistence', function (): void {
+    [$connection, , , , $serializer] = omnibusDatabaseQueue();
+    $store = new DBLayerWorkflowStore($connection, $serializer);
+    $messages = [new Envelope(new TestCommand('work'))];
+    expect(fn() => $store->createBatch("invalid\xFF", $messages, 'work'))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $store->createChain("invalid\0id", $messages, 'work'))->toThrow(InvalidArgumentException::class);
+
+    $store->createBatch('workflow-é', $messages, 'work');
+    expect($store->find('workflow-é')?->total)->toBe(1);
 });

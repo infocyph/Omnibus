@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Dispatch\AfterResponseDispatcher;
 use Infocyph\Omnibus\Dispatch\AfterResponseRuntime;
@@ -34,7 +37,13 @@ use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use InvalidArgumentException;
+use LogicException;
+use RuntimeException;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusRecoveryRuntime(): RuntimeContext
 {
     return RuntimeContext::fromCapabilities(
@@ -75,7 +84,7 @@ test('late host cancellation settles completed side effects before stopping pref
         runwire: $binding,
     );
 
-    expect(fn() => $consumer->withRunwire(
+    expect(fn(): mixed => $consumer->withRunwire(
         $runtime,
         fn() => $consumer->run('work', limit: 2, visibilitySeconds: 1),
         $request,
@@ -111,7 +120,7 @@ test('host cancellation thrown during a handler is never converted into an autom
         runwire: $binding,
     );
 
-    expect(fn() => $consumer->withRunwire(
+    expect(fn(): mixed => $consumer->withRunwire(
         $runtime,
         fn() => $consumer->run('work', visibilitySeconds: 1),
         $request,
@@ -138,6 +147,10 @@ test('ambiguous failed-message retry keeps its claim until expiry', function ():
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        /**
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -168,6 +181,10 @@ test('ambiguous workflow dispatch retains the attempted claim but releases unatt
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        /**
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -191,7 +208,10 @@ test('ambiguous workflow dispatch retains the attempted claim but releases unatt
         $workflowId = $failure->workflowId;
     }
 
-    expect($workflowId)->toBeString()
+    if (!is_string($workflowId)) {
+        throw new RuntimeException('Expected workflow dispatch failure with a durable identity.');
+    }
+    expect($workflowId)->not->toBeEmpty()
         ->and($coordinator->dispatchPending($workflowId, 10))->toBe(1)
         ->and($sender->attempts)->toBe(2);
 
@@ -209,6 +229,13 @@ test('workflow confirmation failures release only unattempted dispatch claims im
 
         public function __construct(private readonly InMemoryWorkflowStore $store) {}
 
+        /**
+         * @throws \Infocyph\Omnibus\Workflow\WorkflowInconsistentDelivery
+         * @throws \Infocyph\Omnibus\Workflow\WorkflowNotFound
+         * @throws LogicException
+         * @throws \OutOfBoundsException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -236,7 +263,10 @@ test('workflow confirmation failures release only unattempted dispatch claims im
         $workflowId = $failure->workflowId;
     }
 
-    expect($workflowId)->toBeString()
+    if (!is_string($workflowId)) {
+        throw new RuntimeException('Expected workflow dispatch failure with a durable identity.');
+    }
+    expect($workflowId)->not->toBeEmpty()
         ->and($sender->attempts)->toBe(1)
         ->and($coordinator->dispatchPending($workflowId, 10))->toBe(1)
         ->and($sender->attempts)->toBe(2);
@@ -248,6 +278,10 @@ test('ambiguous unique send holds the detached lease until its TTL expires', fun
     $sender = new class implements Sender {
         public int $attempts = 0;
 
+        /**
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -317,22 +351,23 @@ test('after-response work does not retain the originating Runwire request', func
             $this->callbacks = &$callbacks;
         }
 
+        #[\Override]
         public function defer(callable $callback): void
         {
             $this->callbacks[] = $callback;
         }
     };
-    $observedRequest = 'unset';
-    $sender = new class($binding, $observedRequest) implements Sender {
-        public function __construct(
-            private readonly RunwireBinding $binding,
-            private string &$observedRequest,
-        ) {}
+    $sender = new class($binding) implements Sender {
+        public string $observedRequest = 'unset';
 
+        public function __construct(private readonly RunwireBinding $binding) {}
+
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
-            $this->observedRequest = $this->binding->request()?->requestId ?? 'none';
+            $request = $this->binding->request();
+            $this->observedRequest = $request === null ? 'none' : $request->requestId;
 
             return $envelope;
         }
@@ -360,7 +395,7 @@ test('after-response work does not retain the originating Runwire request', func
 
     $callbacks[0]();
 
-    expect($observedRequest)->toBe('none')
+    expect($sender->observedRequest)->toBe('none')
         ->and($binding->request())->toBeNull();
 });
 
@@ -389,3 +424,56 @@ test('in-memory failure pruning preserves active and sent retry claims', functio
         ->and($store->prune($clock->now()))->toBe(1)
         ->and($store->removeRetried($sent))->toBeTrue();
 });
+
+test('invalid queue names are rejected before uniqueness and failure retry acquire ownership', function (): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $transport = new InMemoryTransport($clock);
+    $unique = new UniqueSender(
+        $transport,
+        new InMemoryLockProvider($clock),
+        static fn(): string => 'preflight-order',
+    );
+    $message = new Envelope(new TestCommand('valid unique publication'));
+    expect(fn() => $unique->send($message, ''))->toThrow(InvalidArgumentException::class);
+    $unique->send($message, 'work');
+    expect($transport->size('work'))->toBe(1);
+
+    $store = new InMemoryFailureStore($clock);
+    $store->add(FailedMessage::decoded(
+        'preflight-retry',
+        'work',
+        new Envelope(new TestCommand('valid failed retry')),
+        1,
+        $clock->now(),
+        RuntimeException::class,
+        'failed',
+    ));
+    $manager = new FailureManager($store);
+    expect(fn() => $manager->retry('preflight-retry', $transport, ''))
+        ->toThrow(InvalidArgumentException::class);
+    $manager->retry('preflight-retry', $transport, 'work');
+    expect($transport->size('work'))->toBe(2)
+        ->and($store->find('preflight-retry'))->toBeNull();
+});
+
+test('unique lease cleanup after local stamp rejection preserves the primary failure', function (bool $cleanupFails): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $locks = new InMemoryLockProvider($clock);
+    $locks->malformedToken = true;
+    $locks->releaseFails = $cleanupFails;
+    $transport = new InMemoryTransport($clock);
+    $unique = new UniqueSender($transport, $locks, static fn(): string => 'invalid-token', leaseSeconds: 2.0);
+    $message = new Envelope(new TestCommand('not yet published'));
+
+    expect(fn() => $unique->send($message, 'work'))->toThrow(InvalidArgumentException::class)
+        ->and($transport->size('work'))->toBe(0);
+    $locks->malformedToken = false;
+    $locks->releaseFails = false;
+    if ($cleanupFails) {
+        expect(fn() => $unique->send($message, 'work'))->toThrow(DuplicateMessage::class);
+        $clock->advance('+3 seconds');
+    }
+
+    $unique->send($message, 'work');
+    expect($transport->size('work'))->toBe(1);
+})->with([false, true]);

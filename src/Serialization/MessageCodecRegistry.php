@@ -12,7 +12,10 @@ final readonly class MessageCodecRegistry
     /** @var array<class-string, MessageCodec> */
     private array $byType;
 
-    /** @param iterable<MessageCodec> $codecs */
+    /**
+     * @param iterable<MessageCodec> $codecs
+     * @throws \InvalidArgumentException
+     */
     public function __construct(iterable $codecs)
     {
         $byAlias = $byType = [];
@@ -22,7 +25,7 @@ final readonly class MessageCodecRegistry
             if (
                 $alias === ''
                 || strlen($alias) > 200
-                || preg_match('/[\x00-\x1F\x7F]/D', $alias) === 1
+                || preg_match('/[\x00-\x1F\x7F]/u', $alias) !== 0
                 || !class_exists($type)
                 || !new \ReflectionClass($type)->isInstantiable()
             ) {
@@ -38,12 +41,18 @@ final readonly class MessageCodecRegistry
         $this->byType = $byType;
     }
 
+    /**
+     * @throws UnknownMessageType
+     */
     public function forAlias(string $alias): MessageCodec
     {
         return $this->byAlias[$alias]
             ?? throw new UnknownMessageType(sprintf('Message alias "%s" is not allowed.', $alias));
     }
 
+    /**
+     * @throws UnknownMessageType
+     */
     public function forMessage(object $message): MessageCodec
     {
         return $this->byType[$message::class]

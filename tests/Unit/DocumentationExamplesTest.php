@@ -14,16 +14,14 @@ test('real-world examples reference loadable Omnibus types and every module', fu
         $document,
         $matches,
     );
-    $types = array_values(array_unique($matches[1] ?? []));
+    $types = array_values(array_unique($matches[1]));
 
     expect($types)->not->toBe([]);
     foreach ($types as $type) {
-        expect(
-            class_exists($type)
-            || interface_exists($type)
-            || enum_exists($type),
+        \PHPUnit\Framework\Assert::assertTrue(
+            class_exists($type) || interface_exists($type) || enum_exists($type),
             sprintf('Documentation type %s must remain loadable.', $type),
-        )->toBeTrue();
+        );
     }
 
     foreach ([

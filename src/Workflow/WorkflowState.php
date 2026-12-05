@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Workflow;
 
 final readonly class WorkflowState
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $id,
         public string $kind,
@@ -16,7 +19,7 @@ final readonly class WorkflowState
         public int $cancelled,
     ) {
         if (
-            $id === ''
+            preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $id) !== 1
             || strlen($id) > 26
             || !in_array($kind, ['batch', 'chain'], true)
             || $total < 1

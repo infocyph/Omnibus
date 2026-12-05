@@ -6,7 +6,10 @@ namespace Infocyph\Omnibus\Event;
 
 final readonly class QueuedListener
 {
-    /** @param class-string<ShouldQueue> $listener */
+    /**
+     * @param class-string<ShouldQueue> $listener
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         public string $listener,
         public object $event,
@@ -14,6 +17,9 @@ final readonly class QueuedListener
         self::validateType($listener);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function validateType(string $listener): void
     {
         if (!is_a($listener, ShouldQueue::class, true)) {

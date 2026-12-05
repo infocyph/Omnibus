@@ -98,7 +98,7 @@ optional. The dedicated replica lane uses the narrower
 ``["mysql","mariadb","postgres"]`` manifest rather than inheriting the full
 release matrix.
 
-Run the full local parity matrix with PHP 8.4 or 8.5 and the ``pdo_sqlite``,
+Run the full local parity matrix with PHP 8.4, 8.5 or 8.6 and the ``pdo_sqlite``,
 ``pdo_mysql``, ``pdo_pgsql``, ``pdo_sqlsrv``, ``redis`` and
 ``memcached`` extensions installed in the PHP runtime executing Composer.
 PCNTL/POSIX are needed only for standalone process/signal tests that select
@@ -161,7 +161,7 @@ The remaining local scripts are intentionally package-specific:
   lifetime of an arbitrary long-running worker command.
 
 CI runs supported PHP versions with lowest and stable dependency resolution,
-including UID 6, CacheLayer 4, DBLayer 6, and Runwire 3.0; clean production
+including UID 6, CacheLayer 4, DBLayer 6, and Runwire 4.0.1; clean production
 installation; static analysis; architecture checks; live database/Redis
 services; strict integration discovery; representative benchmark artifact
 validation; and strict Sphinx documentation. The package-level portable-core
@@ -176,7 +176,8 @@ PSR-14 event, a host-managed worker, and idempotent duplicate business keys.
 ``examples/runwire-forwarding.php`` checks direct/intermediary/Fiber forwarding
 and fresh request lifetimes through a persistent Runwire runtime. CI additionally
 installs the production Composer archive in an isolated ``--no-dev`` consumer,
-repeats the standalone probe against that consumer's autoloader, and issues an
+repeats the standalone probe copied into that consumer's ``examples/`` directory,
+loads the consumer's fixed autoloader path, and issues an
 actual FastCGI request to PHP-FPM using ``examples/fpm-request.php``.
 Run a strict Sphinx build with:
 

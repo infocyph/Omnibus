@@ -18,11 +18,19 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
 
     public function __construct(private readonly ?ClockInterface $clock = null) {}
 
+    /**
+     * @throws \InvalidArgumentException
+     */
+    #[\Override]
     public function decrement(string $key, int $by = 1, ?int $ttlSeconds = null): AtomicCounterValue
     {
         return $this->change($key, -$by, $ttlSeconds);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
+    #[\Override]
     public function delete(string $key): bool
     {
         self::assertKey($key);
@@ -33,6 +41,10 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
         return $exists;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
+    #[\Override]
     public function get(string $key): ?int
     {
         self::assertKey($key);
@@ -41,11 +53,18 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
         return $this->values[$key] ?? null;
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
+    #[\Override]
     public function increment(string $key, int $by = 1, ?int $ttlSeconds = null): AtomicCounterValue
     {
         return $this->change($key, $by, $ttlSeconds);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private function change(string $key, int $by, ?int $ttlSeconds): AtomicCounterValue
     {
         self::assertKey($key);
@@ -74,6 +93,9 @@ final class InMemoryCounterStore implements AtomicCounterStoreInterface
         }
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function assertKey(string $key): void
     {
         if (preg_match('/^[A-Za-z0-9_.-]+$/D', $key) !== 1) {

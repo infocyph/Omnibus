@@ -27,6 +27,7 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowNotFound;
 use Infocyph\Omnibus\Workflow\WorkflowStore;
 use Infocyph\Omnibus\Workflow\WorkflowTransition;
+use Infocyph\Runwire\Exception\CancelledException;
 use Infocyph\UID\ULID;
 use Psr\Clock\ClockInterface;
 
@@ -40,6 +41,10 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
 
     private string $table;
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     */
     public function __construct(
         private Connection $connection,
         private EnvelopeSerializer $serializer,
@@ -51,11 +56,30 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         $runwire?->registerConnection($connection);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     */
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->retryMutation(fn(): null => $this->deleteReservation($reservation, $this->connection));
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     * @throws WorkflowNotFound When the workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When workflow settlement conflicts with its recorded state.
+     */
+    #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
         WorkflowStore $store,
@@ -85,6 +109,18 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         }
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Exception When generating a message or reservation identifier fails.
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     * @throws \UnexpectedValueException When stored queue data is malformed.
+     */
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         self::validateReceive($queue, $limit, $visibilitySeconds);
@@ -134,11 +170,28 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return $reservations;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     */
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->acknowledge($reservation);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     */
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -157,6 +210,16 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         $this->assertChanged($changed, $reservation);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws \Exception When generating a message or reservation identifier fails.
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     */
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);
@@ -184,6 +247,17 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return $envelope;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     * @throws \UnexpectedValueException When stored queue data is malformed.
+     */
+    #[\Override]
     public function size(string $queue): int
     {
         QueueName::assert($queue);
@@ -202,12 +276,16 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return (int) $count;
     }
 
+    #[\Override]
     public function supportsWorkflowStore(WorkflowStore $store): bool
     {
         return $store instanceof DBLayerWorkflowStore && $store->usesConnection($this->connection);
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When stored queue data is malformed.
+     */
     private static function rowInt(array $row, string $key): int
     {
         $value = $row[$key] ?? null;
@@ -221,7 +299,10 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return (int) $value;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When stored queue data is malformed.
+     */
     private static function rowString(array $row, string $key): string
     {
         $value = $row[$key] ?? null;
@@ -232,6 +313,9 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return $value;
     }
 
+    /**
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     */
     private static function validateReceive(string $queue, int $limit, float $visibilitySeconds): void
     {
         QueueName::assert($queue);
@@ -245,6 +329,9 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         }
     }
 
+    /**
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     */
     private function assertChanged(int $changed, Reservation $reservation): void
     {
         if ($changed !== 1) {
@@ -255,6 +342,13 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         }
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     */
     private function deleteReservation(Reservation $reservation, Connection $connection): null
     {
         [$id, $token] = $this->receipt($reservation);
@@ -267,18 +361,30 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return null;
     }
 
+    /**
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     */
     private function microseconds(): int
     {
         return Time::fromDate($this->clock->now());
     }
 
-    /** @return array{string,string} */
+    /**
+     * @return array{string,string}
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     */
     private function receipt(Reservation $reservation): array
     {
         return ReservationReceipt::decode($reservation->receipt);
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When stored queue data is malformed.
+     * @throws \InvalidArgumentException When queue, timing or identifier input is invalid.
+     * @throws \JsonException
+     * @throws CancelledException When the host cancels decoding.
+     */
     private function reservationFromRow(array $row, string $queue, string $token): Reservation
     {
         $id = self::rowString($row, 'id');
@@ -306,6 +412,10 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
 
             return Reservation::decoded($receipt, $queue, $envelope, $attempt, $messageId);
         } catch (\Throwable $failure) {
+            if ($failure instanceof CancelledException) {
+                throw $failure;
+            }
+
             return Reservation::undecodable(
                 $receipt,
                 $queue,
@@ -316,6 +426,11 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         }
     }
 
+    /**
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     * @throws WorkflowNotFound When the workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When workflow settlement conflicts with its recorded state.
+     */
     private function rethrowWorkflowSettlementCause(TransactionException $failure): void
     {
         $cause = $failure->getPrevious();
@@ -332,6 +447,8 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
      * @template TResult
      * @param callable():TResult $operation
      * @return TResult
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
      */
     private function retryMutation(callable $operation): mixed
     {
@@ -359,7 +476,15 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         );
     }
 
-    /** @return list<array<string, mixed>> */
+    /**
+     * @return list<array<string, mixed>>
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     */
     private function selectReservableRows(Connection $connection, string $queue, int $limit, int $now): array
     {
         $driver = $connection->getDriverName();
@@ -377,7 +502,19 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
         return array_values($connection->select($sql, $bindings));
     }
 
-    /** @param array{kind:'batch'|'chain',workflow_id:string,item_id:string,index:int} $identity */
+    /**
+     * @param array{kind:'batch'|'chain',workflow_id:string,item_id:string,index:int} $identity
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     * @throws InvalidReservation When the receipt is malformed or no longer owns the reservation.
+     * @throws WorkflowNotFound When the workflow item does not exist.
+     * @throws WorkflowInconsistentDelivery When workflow settlement conflicts with its recorded state.
+     */
     private function settleWorkflow(
         Reservation $reservation,
         DBLayerWorkflowStore $store,
@@ -409,6 +546,11 @@ final readonly class DBLayerTransport implements AtomicWorkflowTransport, Transp
      * @template TResult
      * @param callable(Connection):TResult $operation
      * @return TResult
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or stored workflow state is inconsistent.
+     * @throws \Throwable Propagated by the driver, serializer, runtime or caller-provided callbacks.
      */
     private function transaction(callable $operation): mixed
     {

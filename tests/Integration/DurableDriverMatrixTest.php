@@ -2,29 +2,55 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
+use Infocyph\DBLayer\Events\DatabaseEvents\QueryExecuting;
+use Infocyph\DBLayer\Events\Events;
+use Infocyph\DBLayer\Exceptions\TransactionException;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
+use Infocyph\Omnibus\Integration\DBLayer\AfterCommitDispatcher;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerFailureStore;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerTransport;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerWorkflowStore;
 use Infocyph\Omnibus\Integration\DBLayer\QueueSchema;
 use Infocyph\Omnibus\Integration\DBLayer\SqlIdentifier;
+use Infocyph\Omnibus\MessageBus;
+use Infocyph\Omnibus\Routing\Route;
+use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Tests\Fixtures\BinaryEnvelopeSerializer;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
-use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
+use Infocyph\Omnibus\Transport\TransportRegistry;
 use Infocyph\Omnibus\Workflow\WorkflowCoordinator;
 use Infocyph\Omnibus\Workflow\WorkflowExecutionScope;
+use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
+use Infocyph\Omnibus\Workflow\WorkflowState;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use JsonException;
+use LogicException;
+use PDO;
+use RuntimeException;
+use Throwable;
 
-/** @return array<string, mixed>|null */
+/**
+ * @return array<string, mixed>|null
+ * @throws LogicException
+ * @throws \InvalidArgumentException
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException
+ * @throws \Infocyph\DBLayer\Exceptions\QueryException
+ * @throws \Infocyph\Runwire\Exception\CancelledException
+ * @throws Throwable
+ */
 function omnibusServiceDatabase(string $driver): ?array
 {
     $pdoDriver = match ($driver) {
@@ -73,7 +99,16 @@ function omnibusServiceDatabase(string $driver): ?array
     return $config;
 }
 
-/** @param array<string, mixed> $config */
+/**
+ * @param array<string, mixed> $config
+ * @throws LogicException
+ * @throws \InvalidArgumentException
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \Infocyph\DBLayer\Exceptions\SecurityException
+ * @throws \Infocyph\DBLayer\Exceptions\QueryException
+ * @throws \Infocyph\Runwire\Exception\CancelledException
+ * @throws Throwable
+ */
 function omnibusEnsureMssqlDatabase(array $config): void
 {
     $database = $config['database'] ?? null;
@@ -183,8 +218,8 @@ if ($omnibusServiceDrivers !== []) {
                 $rawPayload,
                 1,
                 $clock->now(),
-                JsonException::class,
-                'binary payload',
+                (new class extends \RuntimeException {})::class,
+                "binary\xFF\0payload",
             ));
             $workflows = new DBLayerWorkflowStore(
                 $connection,
@@ -223,7 +258,7 @@ if ($omnibusServiceDrivers !== []) {
                 $duplicateWorkflowId,
                 [$duplicateEnvelope, $duplicateEnvelope],
                 'work',
-            ))->toThrow(\Infocyph\DBLayer\Exceptions\TransactionException::class)
+            ))->toThrow(TransactionException::class)
                 ->and($workflows->find($duplicateWorkflowId))->toBeNull()
                 ->and($workflows->findItemByMessageId('matrix-duplicate-message'))->toBeNull();
 
@@ -232,6 +267,8 @@ if ($omnibusServiceDrivers !== []) {
                 ->and($reservation->envelope()->message)->toEqual(new TestCommand($driver))
                 ->and($transport->size('work'))->toBe(0)
                 ->and($failures->find('binary-failure')?->payload)->toBe($rawPayload)
+                ->and($failures->find('binary-failure')?->failureClass)->toBe(\RuntimeException::class . '@anonymous')
+                ->and($failures->find('binary-failure')?->reason)->toBe("binary\u{FFFD}\u{FFFD}payload")
                 ->and($transition->state->succeeded)->toBe(1);
         } finally {
             foreach (array_reverse($tables) as $table) {
@@ -239,6 +276,110 @@ if ($omnibusServiceDrivers !== []) {
             }
             $connection->resetRuntimeStateForReuse();
             $connection->disconnect();
+        }
+    })->with($omnibusServiceDrivers);
+}
+
+if ($omnibusServiceDrivers !== []) {
+    test('relay rollback follows the actual database connection owner', function (string $driver): void {
+        $config = omnibusServiceDatabase($driver);
+        if ($config === null) {
+            throw new RuntimeException('Missing relay ownership database configuration.');
+        }
+
+        $owner = new Connection(ConnectionConfig::fromArray($config));
+        $independent = new Connection(ConnectionConfig::fromArray($config));
+        $tables = ['omnibus_relay_messages', 'omnibus_relay_failures', 'omnibus_relay_workflows', 'omnibus_relay_items'];
+        $outbox = 'omnibus_relay_outbox';
+        foreach ([$outbox, ...array_reverse($tables)] as $table) {
+            $owner->statement(sprintf('DROP TABLE IF EXISTS %s', $table));
+        }
+
+        try {
+            foreach (QueueSchema::statements($driver, ...$tables) as $statement) {
+                $owner->statement($statement);
+            }
+            $owner->statement('CREATE TABLE omnibus_relay_outbox (id INTEGER PRIMARY KEY, sent INTEGER NOT NULL)');
+            $owner->insert('INSERT INTO omnibus_relay_outbox (id, sent) VALUES (?, ?)', [1, 0]);
+            $serializer = TestSerializer::make();
+            $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+            $sameTransport = new DBLayerTransport($owner, $serializer, $clock, $tables[0]);
+            $independentTransport = new DBLayerTransport($independent, $serializer, $clock, $tables[0]);
+            $sameBus = new MessageBus(
+                new RouteMap([TestCommand::class => new Route('relay', 'same-owner')]),
+                new TransportRegistry(['relay' => $sameTransport]),
+            );
+            $independentBus = new MessageBus(
+                new RouteMap([TestCommand::class => new Route('relay', 'independent-owner')]),
+                new TransportRegistry(['relay' => $independentTransport]),
+            );
+
+            // Queue and outbox share a transaction owner: both writes roll back.
+            $owner->begin();
+            try {
+                $sameBus->dispatch(new TestCommand('same-owner rollback'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+                expect($sameTransport->size('same-owner'))->toBe(1);
+            } finally {
+                $owner->rollBack();
+            }
+            expect($independentTransport->size('same-owner'))->toBe(0)
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([0, '0']);
+
+            // Positive control: an independent connection commits its own publication.
+            $owner->begin();
+            try {
+                $independentBus->dispatch(new TestCommand('independent-owner publication'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+            } finally {
+                $owner->rollBack();
+            }
+            expect($independentTransport->size('independent-owner'))->toBe(1)
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([0, '0']);
+
+            // Explicitly borrow the outbox transaction for deferred publication.
+            $dispatcher = new AfterCommitDispatcher($owner, $independentBus);
+            $owner->begin();
+            try {
+                $dispatcher->dispatch(new TestCommand('deferred rollback'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+                expect($independentTransport->size('independent-owner'))->toBe(1);
+            } finally {
+                $owner->rollBack();
+            }
+            expect($independentTransport->size('independent-owner'))->toBe(1)
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([0, '0']);
+
+            $owner->transaction(function () use ($owner, $dispatcher, $independentTransport): void {
+                $dispatcher->dispatch(new TestCommand('deferred commit'));
+                $owner->update('UPDATE omnibus_relay_outbox SET sent = 1 WHERE id = ?', [1]);
+                expect($independentTransport->size('independent-owner'))->toBe(1);
+            });
+            expect($independentTransport->size('independent-owner'))->toBe(2)
+                ->and($owner->scalar('SELECT sent FROM omnibus_relay_outbox WHERE id = 1'))->toBeIn([1, '1']);
+
+            $reservations = [...$independentTransport->receive('independent-owner', 2)];
+            expect($reservations)->toHaveCount(2);
+            $values = [];
+            foreach ($reservations as $reservation) {
+                $message = $reservation->envelope()->message;
+                if (!$message instanceof TestCommand) {
+                    throw new RuntimeException('Unexpected relay message.');
+                }
+                $values[] = $message->value;
+                $independentTransport->acknowledge($reservation);
+            }
+            sort($values);
+            expect($values)->toBe(['deferred commit', 'independent-owner publication'])
+                ->and($independentTransport->size('independent-owner'))->toBe(0);
+        } finally {
+            $independent->resetRuntimeStateForReuse();
+            $independent->disconnect();
+            foreach ([$outbox, ...array_reverse($tables)] as $table) {
+                $owner->statement(sprintf('DROP TABLE IF EXISTS %s', $table));
+            }
+            $owner->resetRuntimeStateForReuse();
+            $owner->disconnect();
         }
     })->with($omnibusServiceDrivers);
 }
@@ -325,11 +466,22 @@ if (is_string($replicaDatabase) && $replicaDatabase !== '' && $omnibusReplicaDri
                 'failure',
             ));
 
-            [$state, $failure] = $connection->transaction(
+            $result = $connection->transaction(
                 static fn(): array => [$store->find($id), $failures->find('writer-failure')],
             );
-            expect($state?->status)->toBe(WorkflowStatus::Completed)
-                ->and($failure)->not->toBeNull();
+            if (!is_array($result) || !array_is_list($result) || count($result) !== 2) {
+                throw new RuntimeException('Invalid writer-affinity transaction result.');
+            }
+            $state = $result[0];
+            $failure = $result[1];
+            if (!$state instanceof WorkflowState) {
+                throw new RuntimeException('Expected durable workflow state from writer.');
+            }
+            if (!$failure instanceof FailedMessage) {
+                throw new RuntimeException('Expected durable failure record from writer.');
+            }
+            expect($state->status)->toBe(WorkflowStatus::Completed)
+                ->and($failure->id)->toBe('writer-failure');
         } finally {
             foreach (array_reverse($tables) as $table) {
                 $connection->statement(sprintf('DROP TABLE IF EXISTS %s', $table));
@@ -475,7 +627,7 @@ test('concurrent first failure inserts preserve the newest generation and retry 
     $interleaved = false;
     $claim = null;
     $listenerFailure = null;
-    $listener = static function (\Infocyph\DBLayer\Events\DatabaseEvents\QueryExecuting $event) use (
+    $listener = static function (QueryExecuting $event) use (
         $first, $storeB, $failure, $firstIsNewer, &$interleaved, &$claim, &$listenerFailure,
     ): void {
         if ($event->connection !== $first || $interleaved
@@ -497,7 +649,7 @@ test('concurrent first failure inserts preserve the newest generation and retry 
         foreach (QueueSchema::statements($driver, ...$tables) as $statement) {
             $first->statement($statement);
         }
-        \Infocyph\DBLayer\Events\Events::listen('db.query.executing', $listener);
+        Events::listen('db.query.executing', $listener);
         $storeA->add($failure($firstIsNewer ? 2 : 1));
         if ($listenerFailure !== null) {
             throw $listenerFailure;
@@ -514,7 +666,7 @@ test('concurrent first failure inserts preserve the newest generation and retry 
             expect($storeA->claimRetry('concurrent-first-failure')->failure->attempt)->toBe($orderByTime ? 1 : 2);
         }
     } finally {
-        \Infocyph\DBLayer\Events\Events::forget('db.query.executing', $listener);
+        Events::forget('db.query.executing', $listener);
         foreach (array_reverse($tables) as $table) {
             $first->statement('DROP TABLE IF EXISTS ' . $table);
         }

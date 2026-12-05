@@ -14,7 +14,7 @@ use Psr\Clock\ClockInterface;
 final class InMemoryTransport implements Transport
 {
     /**
-     * @var array<string, list<array{
+     * @var array<string, array<int, array{
      *     envelope: Envelope,
      *     available_at: float,
      *     attempt: int
@@ -34,38 +34,36 @@ final class InMemoryTransport implements Transport
 
     public function __construct(private readonly ClockInterface $clock) {}
 
+    /**
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
+     */
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->forget($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
+     * @throws \LogicException When recorded state or claim ownership is inconsistent.
+     */
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
-        QueueName::assert($queue);
-        if (
-            $limit < 1
-            || $limit > 1_000
-            || !is_finite($visibilitySeconds)
-            || $visibilitySeconds <= 0.0
-        ) {
-            throw new \InvalidArgumentException(
-                'Receive limit must be between 1 and 1000 and visibility timeout must be positive.',
-            );
-        }
+        self::validateReceive($queue, $limit, $visibilitySeconds);
 
         $now = $this->timestamp();
         $this->restoreExpired($now);
-        $pending = $this->queues[$queue] ?? [];
-        if ($pending === []) {
+        if (!isset($this->queues[$queue])) {
             return [];
         }
 
         $deliveries = [];
-        $remaining = [];
-        foreach ($pending as $item) {
-            if (count($deliveries) >= $limit || $item['available_at'] > $now) {
-                $remaining[] = $item;
-
+        $selected = [];
+        $reservations = [];
+        foreach ($this->queues[$queue] as $index => $item) {
+            if ($item['available_at'] > $now) {
                 continue;
             }
 
@@ -76,38 +74,66 @@ final class InMemoryTransport implements Transport
             if (!$messageId instanceof MessageIdStamp) {
                 throw new \LogicException('Queued envelopes must have a message ID.');
             }
-            $this->reserved[$receipt] = [
+            $reservations[$receipt] = [
                 'envelope' => $item['envelope'],
                 'queue' => $queue,
                 'expires_at' => $now + $visibilitySeconds,
                 'attempt' => $attempt,
             ];
             $deliveries[] = Reservation::decoded($receipt, $queue, $envelope, $attempt, $messageId->id);
+            $selected[] = $index;
+            if (count($deliveries) === $limit) {
+                break;
+            }
         }
-        $this->queues[$queue] = $remaining;
+
+        foreach ($selected as $index) {
+            unset($this->queues[$queue][$index]);
+        }
+        if ($this->queues[$queue] === []) {
+            unset($this->queues[$queue]);
+        }
+        foreach ($reservations as $receipt => $reservation) {
+            $this->reserved[$receipt] = $reservation;
+        }
 
         return $deliveries;
     }
 
+    /**
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
+     */
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->forget($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
+     */
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
             throw new \InvalidArgumentException('Release delay must be a finite non-negative number.');
         }
 
+        $availableAt = $this->timestamp() + $delaySeconds;
         $item = $this->forget($reservation);
         $this->queues[$reservation->queue][] = [
             'envelope' => $item['envelope'],
-            'available_at' => $this->timestamp() + $delaySeconds,
+            'available_at' => $availableAt,
             'attempt' => $item['attempt'],
         ];
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     * @throws \Exception When identifier generation fails.
+     */
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         QueueName::assert($queue);
@@ -125,6 +151,10 @@ final class InMemoryTransport implements Transport
         return $envelope;
     }
 
+    /**
+     * @throws \InvalidArgumentException When input, configuration or timestamps violate supported bounds.
+     */
+    #[\Override]
     public function size(string $queue): int
     {
         QueueName::assert($queue);
@@ -138,6 +168,22 @@ final class InMemoryTransport implements Transport
         return $ready;
     }
 
+    /** @throws \InvalidArgumentException */
+    private static function validateReceive(string $queue, int $limit, float $visibilitySeconds): void
+    {
+        QueueName::assert($queue);
+        if (
+            $limit < 1
+            || $limit > 1_000
+            || !is_finite($visibilitySeconds)
+            || $visibilitySeconds <= 0.0
+        ) {
+            throw new \InvalidArgumentException(
+                'Receive limit must be between 1 and 1000 and visibility timeout must be positive.',
+            );
+        }
+    }
+
     /**
      * @return array{
      *     envelope: Envelope,
@@ -145,6 +191,7 @@ final class InMemoryTransport implements Transport
      *     expires_at: float,
      *     attempt: int
      * }
+     * @throws InvalidReservation When the receipt no longer owns the reservation.
      */
     private function forget(Reservation $reservation): array
     {

@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
+use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Integration\DBLayer\AfterCommitDispatcher;
 use Infocyph\Omnibus\Integration\DBLayer\DBLayerTransport;
 use Infocyph\Omnibus\Integration\DBLayer\QueueSchema;
@@ -12,17 +16,22 @@ use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Routing\RouteMap;
 use Infocyph\Omnibus\Testing\RecordingSender;
-use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
+use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
-use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Transport\Sender;
 use Infocyph\Omnibus\Transport\TransportRegistry;
 use Infocyph\Runwire\RequestContext;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use LogicException;
+use RuntimeException;
 
+/**
+ * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+ * @throws \InvalidArgumentException
+ */
 function omnibusSqliteConnection(): Connection
 {
     return new Connection(ConnectionConfig::fromArray([
@@ -117,7 +126,14 @@ test('DBLayer integration preserves callback order across nested commits', funct
     });
 
     $values = array_map(
-        static fn(array $entry): string => $entry['envelope']->message->value,
+        static function (array $entry): string {
+            $message = $entry['envelope']->message;
+            if (!$message instanceof TestCommand) {
+                throw new RuntimeException('Unexpected after-commit message.');
+            }
+
+            return $message->value;
+        },
         $sender->sent(),
     );
     expect($values)->toBe(['outer-before', 'nested-first', 'nested-second', 'outer-after']);
@@ -197,7 +213,12 @@ test('DBLayer integration discards nested rollback callbacks and cannot roll bac
 
     $connection->statement('CREATE TABLE committed_state (id INTEGER PRIMARY KEY)');
     $failing = new class implements Sender {
-        public function send(Envelope $envelope, string $queue): Envelope
+        /**
+         * @throws LogicException
+         * @throws RuntimeException
+         */
+        #[\Override]
+        public function send(Envelope $envelope, string $queue): never
         {
             if (!$envelope->message instanceof TestCommand || $queue !== 'default') {
                 throw new LogicException('Unexpected after-commit dispatch.');
@@ -214,7 +235,7 @@ test('DBLayer integration discards nested rollback callbacks and cannot roll bac
         ),
     );
 
-    expect(fn() => $connection->transaction(function (Connection $connection) use ($failingDispatcher): void {
+    expect(fn(): mixed => $connection->transaction(function (Connection $connection) use ($failingDispatcher): void {
         $connection->insert('INSERT INTO committed_state (id) VALUES (?)', [1]);
         $failingDispatcher->dispatch(new TestCommand('committed despite callback failure'));
     }))->toThrow(RuntimeException::class, 'after-commit callback failed')
@@ -236,17 +257,17 @@ test('after-commit work uses the active commit request and restores it afterward
     $request = RequestContext::create($runtime, requestId: 'commit-request');
     $binding = new RunwireBinding();
     $connection = omnibusSqliteConnection();
-    $observedRequest = 'unset';
-    $sender = new class($binding, $observedRequest) implements Sender {
-        public function __construct(
-            private readonly RunwireBinding $binding,
-            private string &$observedRequest,
-        ) {}
+    $sender = new class($binding) implements Sender {
+        public string $observedRequest = 'unset';
 
+        public function __construct(private readonly RunwireBinding $binding) {}
+
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
-            $this->observedRequest = $this->binding->request()?->requestId ?? 'none';
+            $request = $this->binding->request();
+            $this->observedRequest = $request === null ? 'none' : $request->requestId;
 
             return $envelope;
         }
@@ -270,6 +291,6 @@ test('after-commit work uses the active commit request and restores it afterward
         $request,
     );
 
-    expect($observedRequest)->toBe('commit-request')
+    expect($sender->observedRequest)->toBe('commit-request')
         ->and($binding->request())->toBeNull();
 });

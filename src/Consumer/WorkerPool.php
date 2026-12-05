@@ -16,6 +16,7 @@ final readonly class WorkerPool
      * database, Redis, broker and other process-bound resources inside it.
      *
      * @param callable(int):Worker $workerFactory
+     * @throws \InvalidArgumentException When the supplied configuration or input violates its bounds.
      */
     public function __construct(
         callable $workerFactory,
@@ -52,6 +53,9 @@ final readonly class WorkerPool
         $this->backend->requestStop();
     }
 
+    /**
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     public function run(): void
     {
         $this->backend->run(

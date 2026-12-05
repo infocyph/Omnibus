@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Event\EventDispatcher;
 use Infocyph\Omnibus\Event\ListenerMap;
 use Infocyph\Omnibus\Event\QueuedListener;
 use Infocyph\Omnibus\Event\QueuedListenerNotConfigured;
 use Infocyph\Omnibus\Event\ShouldQueue;
-use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
+use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\MessageBus;
 use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Routing\RouteMap;
@@ -20,6 +23,8 @@ use Infocyph\Omnibus\Transport\SyncTransport;
 use Infocyph\Omnibus\Transport\TransportRegistry;
 use Psr\EventDispatcher\ListenerProviderInterface;
 use Psr\EventDispatcher\StoppableEventInterface;
+use RuntimeException;
+use UnexpectedValueException;
 
 test('event dispatcher invokes synchronous listeners in configured order', function (): void {
     $calls = [];
@@ -81,6 +86,7 @@ test('marker-only queued listeners and stoppable order follow the queued contrac
     $event = new class implements StoppableEventInterface {
         public bool $stopped = false;
 
+        #[\Override]
         public function isPropagationStopped(): bool
         {
             return $this->stopped;
@@ -89,7 +95,10 @@ test('marker-only queued listeners and stoppable order follow the queued contrac
     $calls = 0;
     (new EventDispatcher(new ListenerMap([
         $event::class => [
-            static function (object $event) use (&$calls): void {
+            static function (object $received) use (&$calls, $event): void {
+                if ($received !== $event) {
+                    throw new RuntimeException('Unexpected event identity.');
+                }
                 $calls++;
                 $event->stopped = true;
             },
@@ -104,6 +113,8 @@ test('marker-only queued listeners and stoppable order follow the queued contrac
 
 test('external listener providers returning empty arrays fail through the listener contract', function (): void {
     $provider = new class implements ListenerProviderInterface {
+        /** @return iterable<array<never, never>> */
+        #[\Override]
         public function getListenersForEvent(object $event): iterable
         {
             unset($event);

@@ -8,7 +8,7 @@ interface Receiver
 {
     public function acknowledge(Reservation $reservation): void;
 
-    /** @return iterable<Reservation> */
+    /** @return iterable<array-key, Reservation> */
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable;
 
     public function reject(Reservation $reservation): void;

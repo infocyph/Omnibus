@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Integration;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Integration\Redis\CallbackRedisClient;
 use Infocyph\Omnibus\Integration\Redis\RedisBackendStateCorruption;
@@ -10,6 +13,8 @@ use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
+use Redis;
+use RuntimeException;
 
 $omnibusRedisTransportBackends = IntegrationEnvironment::redisBackendCases();
 if ($omnibusRedisTransportBackends === []) {
@@ -32,7 +37,7 @@ test('native Redis-compatible service completes reservation and settlement lifec
         $redis->auth($password);
     }
 
-    $prefix = 'omnibus_'.$backend.'_matrix_'.getmypid();
+    $prefix = 'omnibus_'.$backend.'_matrix_'.IntegrationEnvironment::processId();
     $queue = 'native';
     $tag = sprintf('{%s:%s}', $prefix, $queue);
     $keys = [

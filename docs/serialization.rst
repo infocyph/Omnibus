@@ -30,6 +30,8 @@ runtime types. Codec runtime types must be concrete classes and are resolved by
 exact class only; interface registrations and polymorphic persistent lookup are
 rejected.
 
+Message and stamp aliases must contain 1 through 200 valid UTF-8 bytes without
+ASCII control characters. This applies to callback and custom registry codecs.
 Message aliases should be stable and versioned, for example
 ``billing.invoice.create.v1``. The codec owns migration from that payload
 version to the current application object.
@@ -49,7 +51,10 @@ version to the current application object.
        ),
    ]);
 
-Encoder output is validated before JSON encoding. Stamp payloads must be
+Callback and custom message encoder output is validated with a shared bounded
+recursive type check
+before JSON encoding, preventing rejected objects from invoking
+``JsonSerializable::jsonSerialize()``. Stamp payloads must be
 string-keyed scalar maps. Message payload roots must be string-keyed maps and
 may contain nested JSON-compatible structures, bounded by the global byte and
 depth limits. Numeric-root message maps, objects, resources, and non-finite

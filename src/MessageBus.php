@@ -29,6 +29,12 @@ final readonly class MessageBus
         $this->runwire = $runwire ?? new RunwireBinding();
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     * @throws \Exception When identifier generation fails.
+     */
     public function dispatch(object $message): Envelope
     {
         return $this->runwire->run(fn(): Envelope => $this->dispatchBound($message));
@@ -39,6 +45,11 @@ final readonly class MessageBus
         return $this->runwire;
     }
 
+    /**
+     * @throws \LogicException When host runtime ownership or state is invalid.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When the bound host operation is cancelled.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     public function withRunwire(
         RuntimeContext $runtime,
         callable $callback,
@@ -48,19 +59,24 @@ final readonly class MessageBus
         return $this->runwire->withRunwire($runtime, $callback, $request, $scope);
     }
 
+    /**
+     * @throws \Exception When identifier generation fails.
+     * @throws \Throwable Propagated from a supplied callback, adapter or lifecycle operation.
+     */
     private function dispatchBound(object $message): Envelope
     {
         $envelope = Envelope::wrap($message)->without(RouteStamp::class, HandledStamp::class);
+        $stamps = [];
         if ($envelope->last(MessageIdStamp::class) === null) {
-            $envelope = $envelope->with(new MessageIdStamp(ULID::generateMonotonic()));
+            $stamps[] = new MessageIdStamp(ULID::generateMonotonic());
         }
 
         $route = $this->routes->for($envelope->message);
-        $envelope = $envelope->with(new RouteStamp($route->transport, $route->queue));
+        $stamps[] = new RouteStamp($route->transport, $route->queue);
         if ($route->delaySeconds > 0.0 && $envelope->last(DelayStamp::class) === null) {
-            $envelope = $envelope->with(new DelayStamp($route->delaySeconds));
+            $stamps[] = new DelayStamp($route->delaySeconds);
         }
 
-        return $this->transports->get($route->transport)->send($envelope, $route->queue);
+        return $this->transports->get($route->transport)->send($envelope->with(...$stamps), $route->queue);
     }
 }

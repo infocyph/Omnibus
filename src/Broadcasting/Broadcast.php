@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Infocyph\Omnibus\Broadcasting;
 
+use Infocyph\Omnibus\Internal\JsonValue;
+
 final readonly class Broadcast
 {
     private const int DEFAULT_MAXIMUM_PAYLOAD_BYTES = 262_144;
@@ -11,6 +13,8 @@ final readonly class Broadcast
     /**
      * @param list<Channel> $channels
      * @param array<string, mixed> $payload
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     * @throws \LengthException When the broadcast exceeds its byte limit.
      */
     public function __construct(
         public string $event,
@@ -21,7 +25,7 @@ final readonly class Broadcast
         if (
             $event === ''
             || strlen($event) > 200
-            || preg_match('/[\x00-\x1F\x7F]/D', $event) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $event) !== 0
             || $channels === []
             || count($channels) > 1_000
             || $maximumPayloadBytes < 1
@@ -33,12 +37,13 @@ final readonly class Broadcast
         }
 
         try {
+            JsonValue::assert($payload, 0, 64);
             $encoded = json_encode(
                 $payload,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
                 64,
             );
-        } catch (\JsonException $failure) {
+        } catch (\JsonException|\UnexpectedValueException $failure) {
             throw new \InvalidArgumentException(
                 'Broadcast payload must be bounded JSON-compatible data.',
                 previous: $failure,
@@ -47,37 +52,15 @@ final readonly class Broadcast
         if (strlen($encoded) > $maximumPayloadBytes) {
             throw new \LengthException('Broadcast payload exceeds the configured byte limit.');
         }
-        self::validatePayload($payload);
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied input violates supported bounds.
+     */
     private static function validateChannel(mixed $channel): void
     {
         if (!$channel instanceof Channel) {
             throw new \InvalidArgumentException('Broadcast channels must be Channel values.');
-        }
-    }
-
-    private static function validatePayload(mixed $value): void
-    {
-        if (
-            $value === null
-            || is_bool($value)
-            || is_int($value)
-            || is_string($value)
-            || (is_float($value) && is_finite($value))
-        ) {
-            return;
-        }
-        if (!is_array($value)) {
-            throw new \InvalidArgumentException('Broadcast payload must contain JSON-compatible values.');
-        }
-
-        $list = array_is_list($value);
-        foreach ($value as $key => $item) {
-            if (!$list && !is_string($key)) {
-                throw new \InvalidArgumentException('Broadcast payload maps must use string keys.');
-            }
-            self::validatePayload($item);
         }
     }
 }

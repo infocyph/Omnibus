@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\Worker;
 use Infocyph\Omnibus\Consumer\WorkerOptions;
@@ -14,12 +17,14 @@ use Infocyph\Omnibus\Tests\Fixtures\FrozenClock;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingWorkerLifecycle;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
+use RuntimeException;
 
 test('core and FPM-compatible paths keep optional integrations and process extensions optional', function (): void {
     $composerPath = dirname(__DIR__, 2) . '/composer.json';
     $composer = json_decode((string) file_get_contents($composerPath), true, flags: JSON_THROW_ON_ERROR);
     if (
-        !is_array($composer['require'] ?? null)
+        !is_array($composer)
+        || !is_array($composer['require'] ?? null)
         || !is_array($composer['require-dev'] ?? null)
         || !is_array($composer['suggest'] ?? null)
     ) {
@@ -32,10 +37,10 @@ test('core and FPM-compatible paths keep optional integrations and process exten
         ->not->toHaveKey('infocyph/cachelayer')
         ->not->toHaveKey('infocyph/dblayer')
         ->not->toHaveKey('infocyph/runwire')
-        ->and($composer['require']['infocyph/uid'] ?? null)->toBe('^6.0.1');
-    expect($composer['require-dev']['infocyph/cachelayer'] ?? null)->toBe('^4.0.2')
-        ->and($composer['require-dev']['infocyph/dblayer'] ?? null)->toBe('^6.1.4')
-        ->and($composer['require-dev']['infocyph/runwire'] ?? null)->toBe('^3.0')
+        ->and($composer['require']['infocyph/uid'] ?? null)->toBe('^6.0.2');
+    expect($composer['require-dev']['infocyph/cachelayer'] ?? null)->toBe('^4.2')
+        ->and($composer['require-dev']['infocyph/dblayer'] ?? null)->toBe('^6.2')
+        ->and($composer['require-dev']['infocyph/runwire'] ?? null)->toBe('^4.0.1')
         ->and($composer['suggest'])->toHaveKeys(['ext-pcntl', 'ext-posix']);
     expect((new WorkerOptions())->handleSignals)->toBeFalse();
 

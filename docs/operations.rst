@@ -75,7 +75,7 @@ policy and does not contain the lifecycle object.
 
 ``WorkerPool`` is an optional fixed-process supervisor. Its native Unix/Linux
 backend requires ``ext-pcntl`` and ``ext-posix`` when selected and remains
-usable without Runwire. Runwire 3.x is an optional alternative
+usable without Runwire. Runwire 4.x is an optional alternative
 standalone backend and must be selected explicitly; ordinary FPM/request,
 Consumer, and single-process Worker usage does not construct either pool
 backend. The pool keeps the configured concurrency
@@ -221,6 +221,10 @@ Telemetry is decorator based:
      - Terminal failure count and class.
 
 Each observation calls ``TelemetrySink::record()`` with scalar attributes.
+An unavailable or invalid observation clock omits enqueue timestamps and queue-age
+samples without preventing publication or settlement. The underlying transport's
+own clock and errors remain authoritative.
+
 Exporter failures are swallowed by the decorators: observability cannot turn a
 successful enqueue or settlement into an apparent failure, prevent failure
 persistence, or mask the original handler exception.

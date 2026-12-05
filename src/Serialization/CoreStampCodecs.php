@@ -15,7 +15,10 @@ use Infocyph\Omnibus\Envelope\UniqueStamp;
 
 final class CoreStampCodecs
 {
-    /** @return list<StampCodec> */
+    /**
+     * @return list<StampCodec>
+     * @throws \InvalidArgumentException
+     */
     public static function all(): array
     {
         return [
@@ -108,7 +111,10 @@ final class CoreStampCodecs
         ];
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \UnexpectedValueException
+     */
     private static function float(array $data, string $key): float
     {
         $value = $data[$key] ?? null;
@@ -119,7 +125,10 @@ final class CoreStampCodecs
         return (float) $value;
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \UnexpectedValueException
+     */
     private static function int(array $data, string $key): int
     {
         $value = $data[$key] ?? null;
@@ -130,7 +139,10 @@ final class CoreStampCodecs
         return $value;
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \UnexpectedValueException
+     */
     private static function string(array $data, string $key): string
     {
         $value = $data[$key] ?? null;

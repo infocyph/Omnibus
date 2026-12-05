@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Unit;
+
+use DateTimeImmutable;
+use DomainException;
+use Generator;
 use Infocyph\Omnibus\Consumer\DirectExecutionScope;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Envelope\BatchStamp;
@@ -31,6 +36,7 @@ use Infocyph\Omnibus\Workflow\ChainFailed;
 use Infocyph\Omnibus\Workflow\InMemoryWorkflowStore;
 use Infocyph\Omnibus\Workflow\WorkflowCoordinator;
 use Infocyph\Omnibus\Workflow\WorkflowDispatchFailed;
+use Infocyph\Omnibus\Workflow\WorkflowDispatchUnconfirmed;
 use Infocyph\Omnibus\Workflow\WorkflowExecutionScope;
 use Infocyph\Omnibus\Workflow\WorkflowFailureStore;
 use Infocyph\Omnibus\Workflow\WorkflowInconsistentDelivery;
@@ -38,6 +44,10 @@ use Infocyph\Omnibus\Workflow\WorkflowItemStatus;
 use Infocyph\Omnibus\Workflow\WorkflowPostSettlementFailure;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use Infocyph\Omnibus\Workflow\WorkflowTransport;
+use InvalidArgumentException;
+use LengthException;
+use LogicException;
+use RuntimeException;
 
 test('chain dispatches strictly after handled settlement and stops after failure', function (): void {
     $events = [];
@@ -240,44 +250,79 @@ test('workflow transition facts are explicit and idempotent', function (): void 
         ->and($duplicate->completedNow)->toBeFalse();
 });
 
-test('handled redelivery reconciles an acknowledgement failure without rerunning business code', function (): void {
+test('handled settlement recovers before or after provider acknowledgement without rerunning business code', function (bool $acknowledged): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $inner = new InMemoryTransport($clock);
-    $flaky = new class($inner) implements Transport {
+    $flaky = new class($inner, $acknowledged) implements Transport {
         private bool $failAcknowledgement = true;
 
-        public function __construct(private readonly InMemoryTransport $inner) {}
+        public function __construct(
+            private readonly InMemoryTransport $inner,
+            private readonly bool $acknowledged,
+        ) {}
 
+        /**
+         * @throws \RuntimeException
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
+        #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
             if ($this->failAcknowledgement) {
                 $this->failAcknowledgement = false;
+                if ($this->acknowledged) {
+                    $this->inner->acknowledge($reservation);
+                }
 
                 throw new RuntimeException('Acknowledgement unavailable.');
             }
             $this->inner->acknowledge($reservation);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         * @throws \LogicException
+         */
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable
         {
             return $this->inner->receive($queue, $limit, $visibilitySeconds);
         }
 
+        /**
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
+        #[\Override]
         public function reject(Reservation $reservation): void
         {
             $this->inner->reject($reservation);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void
         {
             $this->inner->release($reservation, $delaySeconds);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             return $this->inner->send($envelope, $queue);
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         */
+        #[\Override]
         public function size(string $queue): int
         {
             return $this->inner->size($queue);
@@ -294,19 +339,27 @@ test('handled redelivery reconciles an acknowledgement failure without rerunning
     $scope->run($first->envelope(), static function () use (&$executions): void {
         $executions++;
     });
-    expect(fn() => $transport->acknowledge($first))->toThrow(RuntimeException::class);
+    expect(fn() => $transport->acknowledge($first))->toThrow(RuntimeException::class)
+        ->and($store->find($id)?->succeeded)->toBe(0);
 
     $clock->advance('+2 seconds');
-    $redelivery = [...$transport->receive('work')][0];
-    $scope->run($redelivery->envelope(), static function () use (&$executions): void {
-        $executions++;
-    });
-    $transport->acknowledge($redelivery);
+    if ($acknowledged) {
+        // The fixture independently knows the provider applied the acknowledgement.
+        expect([...$transport->receive('work')])->toBe([]);
+        $coordinator->succeed($first->envelope());
+        $coordinator->succeed($first->envelope());
+    } else {
+        $redelivery = [...$transport->receive('work')][0];
+        $scope->run($redelivery->envelope(), static function () use (&$executions): void {
+            $executions++;
+        });
+        $transport->acknowledge($redelivery);
+    }
 
     expect($executions)->toBe(1)
         ->and($store->find($id)?->status)->toBe(WorkflowStatus::Completed)
         ->and($transport->size('work'))->toBe(0);
-});
+})->with([false, true]);
 
 test('workflow eligibility is checked before a missing handler is resolved', function (string $terminal): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -430,8 +483,10 @@ test('cancellation during business execution is terminal-aware and never reports
     });
 
     $stamp = $envelope->last(BatchStamp::class);
+    if (!$stamp instanceof BatchStamp) {
+        throw new RuntimeException('Expected batch identity on the envelope.');
+    }
     expect($executions)->toBe(1)
-        ->and($stamp)->toBeInstanceOf(BatchStamp::class)
         ->and($store->markHandled($id, $stamp->itemId, $stamp->index))->toBe(WorkflowItemStatus::Cancelled)
         ->and($store->find($id)?->status)->toBe(WorkflowStatus::Cancelled);
 });
@@ -457,6 +512,11 @@ test('partial dispatch failures expose the durable workflow and release every un
 
         public function __construct(private readonly int $failureAt) {}
 
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \RuntimeException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             if ($queue === '') {
@@ -478,7 +538,7 @@ test('partial dispatch failures expose the durable workflow and release every un
             new TestCommand('failed'),
             new TestCommand('unattempted'),
         ], 'work');
-        test()->fail('Expected the initial dispatch to fail.');
+        \PHPUnit\Framework\Assert::fail('Expected the initial dispatch to fail.');
     } catch (WorkflowDispatchFailed $failure) {
         expect($failure->getPrevious()?->getMessage())->toBe('send failed')
             ->and($store->find($failure->workflowId))->not->toBeNull();
@@ -495,6 +555,10 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
     $store = new InMemoryWorkflowStore($clock);
     $sender = new class() implements Sender {
+        /**
+         * @throws \RuntimeException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             throw new RuntimeException(sprintf(
@@ -507,7 +571,7 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
 
     try {
         (new WorkflowCoordinator($store, $sender, dispatchLeaseSeconds: 1))->chain([new TestCommand('first')], 'work');
-        test()->fail('Expected chain dispatch failure.');
+        \PHPUnit\Framework\Assert::fail('Expected chain dispatch failure.');
     } catch (WorkflowDispatchFailed $failure) {
         expect($store->find($failure->workflowId))->not->toBeNull()
             ->and($store->claimPending($failure->workflowId))->toBe([]);
@@ -519,6 +583,10 @@ test('a failed initial chain dispatch retains its recoverable workflow ID', func
 test('claim cleanup failure never replaces the primary sender exception', function (): void {
     $store = new FailingClaimReleaseWorkflowStore(new InMemoryWorkflowStore());
     $sender = new class() implements Sender {
+        /**
+         * @throws \DomainException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             throw new DomainException(sprintf(
@@ -551,12 +619,41 @@ test('a next-chain dispatch failure is reported after the current item remains d
 
         public function __construct(private readonly InMemoryTransport $inner) {}
 
+        /**
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
+        #[\Override]
         public function acknowledge(Reservation $reservation): void { $this->inner->acknowledge($reservation); }
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         * @throws \LogicException
+         */
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60): iterable { return $this->inner->receive($queue, $limit, $visibilitySeconds); }
+        /**
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
+        #[\Override]
         public function reject(Reservation $reservation): void { $this->inner->reject($reservation); }
+        /**
+         * @throws \InvalidArgumentException
+         * @throws \Infocyph\Omnibus\Transport\InvalidReservation
+         */
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0): void { $this->inner->release($reservation, $delaySeconds); }
+        /**
+         * @throws \InvalidArgumentException
+         */
+        #[\Override]
         public function size(string $queue): int { return $this->inner->size($queue); }
 
+        /**
+         * @throws \RuntimeException
+         * @throws \InvalidArgumentException
+         * @throws \Exception
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             $this->sends++;
@@ -577,7 +674,7 @@ test('a next-chain dispatch failure is reported after the current item remains d
 
     try {
         $transport->acknowledge($reservation);
-        test()->fail('Expected chain advancement to fail.');
+        \PHPUnit\Framework\Assert::fail('Expected chain advancement to fail.');
     } catch (WorkflowPostSettlementFailure $failure) {
         expect($failure->workflowId)->toBe($id)
             ->and($failure->operation)->toBe('dispatch-next')
@@ -636,9 +733,9 @@ test('conflicting and repeated workflow stamps are rejected before business exec
     $innerFailures = new InMemoryFailureStore();
     $guardedFailures = new WorkflowFailureStore($innerFailures, $coordinator);
 
-    expect(fn() => $scope->run($conflicting, $handler))
+    expect(fn(): mixed => $scope->run($conflicting, $handler))
         ->toThrow(WorkflowInconsistentDelivery::class)
-        ->and(fn() => $scope->run($repeated, $handler))
+        ->and(fn(): mixed => $scope->run($repeated, $handler))
         ->toThrow(WorkflowInconsistentDelivery::class)
         ->and(fn() => $coordinator->fail($conflicting))
         ->toThrow(WorkflowInconsistentDelivery::class)
@@ -687,9 +784,10 @@ test('in-memory workflows reject duplicate message identities atomically', funct
     $first = $claims[0]->item->envelope->last(MessageIdStamp::class);
     $second = $claims[1]->item->envelope->last(MessageIdStamp::class);
 
-    expect($first)->toBeInstanceOf(MessageIdStamp::class)
-        ->and($second)->toBeInstanceOf(MessageIdStamp::class)
-        ->and($first?->id)->not->toBe($second?->id);
+    if (!$first instanceof MessageIdStamp || !$second instanceof MessageIdStamp) {
+        throw new RuntimeException('Both workflow claims must carry a message ID.');
+    }
+    expect($first->id)->not->toBe($second->id);
 });
 
 
@@ -708,3 +806,49 @@ test('workflow item rejects an embedded identity that disagrees with its row ide
         $envelope,
     ))->toThrow(WorkflowInconsistentDelivery::class);
 });
+
+test('valid unconfirmed workflow delivery is preserved until dispatch confirmation', function (bool $releaseClaim): void {
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+    $inner = new InMemoryTransport($clock);
+    $store = new InMemoryWorkflowStore($clock);
+    $coordinator = new WorkflowCoordinator($store, $inner);
+    $transport = new WorkflowTransport($inner, $coordinator);
+    $id = '01WORKFLOW0000000000000000';
+    $store->createBatch($id, [new Envelope(new TestCommand('early delivery'))], 'work');
+    $claim = $store->claimPending($id)[0];
+    $inner->send($claim->item->envelope, 'work');
+    if ($releaseClaim) {
+        $store->releaseDispatchClaim($id, $claim->item->itemId, $claim->token);
+    }
+    $handled = [];
+    $failures = new InMemoryFailureStore();
+    $consumer = new Consumer(
+        $transport,
+        new HandlerInvoker(new HandlerMap([
+            TestCommand::class => static function (TestCommand $message) use (&$handled): void {
+                $handled[] = $message->value;
+            },
+        ])),
+        new ExponentialRetryStrategy(maximumAttempts: 1),
+        new WorkflowFailureStore($failures, $coordinator),
+        $clock,
+        new WorkflowExecutionScope(new DirectExecutionScope(), $store),
+    );
+
+    expect(fn() => $consumer->run('work', visibilitySeconds: 1.0))
+        ->toThrow(WorkflowDispatchUnconfirmed::class)
+        ->and($handled)->toBe([])
+        ->and($failures->all())->toBe([])
+        ->and($store->itemStatus($id, $claim->item->itemId, 0))
+        ->toBe($releaseClaim ? WorkflowItemStatus::Pending : WorkflowItemStatus::Dispatching);
+
+    // The test knows publication succeeded; reconcile its claim without republishing.
+    $confirmation = $releaseClaim ? $store->claimPending($id)[0] : $claim;
+    $store->confirmDispatched($id, $confirmation->item->itemId, $confirmation->token);
+    $clock->advance('+2 seconds');
+    expect($consumer->run('work')->succeeded)->toBe(1)
+        ->and($handled)->toBe(['early delivery'])
+        ->and($failures->all())->toBe([])
+        ->and($store->find($id)?->status)->toBe(WorkflowStatus::Completed)
+        ->and($transport->size('work'))->toBe(0);
+})->with([false, true]);

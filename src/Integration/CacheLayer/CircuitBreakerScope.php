@@ -16,7 +16,10 @@ final readonly class CircuitBreakerScope implements ExecutionScope
     /** @var \Closure(Envelope):string */
     private \Closure $key;
 
-    /** @param callable(Envelope):string $key */
+    /**
+     * @param callable(Envelope):string $key
+     * @throws \InvalidArgumentException
+     */
     public function __construct(
         private ExecutionScope $inner,
         private AtomicCounterStoreInterface $counters,
@@ -39,6 +42,12 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         $this->key = $key(...);
     }
 
+    /**
+     * @throws CircuitOpen
+     * @throws CoordinationCleanupFailedAfterExecution
+     * @throws \Throwable
+     */
+    #[\Override]
     public function run(Envelope $envelope, callable $handler): mixed
     {
         $key = PolicyKey::storage('circuit', ($this->key)($envelope));
@@ -72,7 +81,11 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         return $result;
     }
 
-    /** @return array{generation:int,probe:LockHandle|null} */
+    /**
+     * @return array{generation:int,probe:LockHandle|null}
+     * @throws CircuitOpen
+     * @throws \Throwable
+     */
     private function assertExecutionAllowed(string $key): array
     {
         $admission = ['generation' => 0, 'probe' => null];
@@ -128,6 +141,10 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         return $key . '.probe';
     }
 
+    /**
+     * @throws CircuitOpen
+     * @throws \Throwable
+     */
     private function recordFailure(string $key, bool $probe): void
     {
         $this->withLock($key, function () use ($key, $probe): void {
@@ -149,7 +166,11 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         });
     }
 
-    /** @param array{generation:int,probe:LockHandle|null} $admission */
+    /**
+     * @param array{generation:int,probe:LockHandle|null} $admission
+     * @throws \RuntimeException
+     * @throws \Throwable
+     */
     private function recordSuccess(string $key, array $admission): void
     {
         $this->withLock($key, function () use ($key, $admission): void {
@@ -190,7 +211,11 @@ final readonly class CircuitBreakerScope implements ExecutionScope
         }
     }
 
-    /** @param callable():void $operation */
+    /**
+     * @param callable():void $operation
+     * @throws CircuitOpen
+     * @throws \Throwable
+     */
     private function withLock(string $key, callable $operation): void
     {
         $handle = $this->locks->acquire($key . '.lock', 0.0, 5.0);

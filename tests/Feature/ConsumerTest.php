@@ -2,16 +2,19 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\ExecutionScope;
-use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\AttemptStamp;
 use Infocyph\Omnibus\Envelope\DelayStamp;
+use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\InMemoryFailureStore;
-use Infocyph\Omnibus\Handler\HandlerMap;
-use Infocyph\Omnibus\Handler\HandlerInvoker;
 use Infocyph\Omnibus\Handler\HandlerContext;
+use Infocyph\Omnibus\Handler\HandlerInvoker;
+use Infocyph\Omnibus\Handler\HandlerMap;
 use Infocyph\Omnibus\Handler\HandlerMiddleware;
 use Infocyph\Omnibus\Retry\ExponentialRetryStrategy;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
@@ -20,6 +23,9 @@ use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\InMemoryTransport;
 use Infocyph\Omnibus\Transport\Receiver;
 use Infocyph\Omnibus\Transport\Reservation;
+use JsonException;
+use LogicException;
+use RuntimeException;
 
 test('consumer acknowledges successful messages', function (): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
@@ -112,11 +118,19 @@ test('consumer rejects poison payloads once without invoking retry or handlers',
     $receiver = new class implements Receiver {
         public int $rejected = 0;
 
+        /**
+         * @throws LogicException
+         */
+        #[\Override]
         public function acknowledge(Reservation $reservation): void
         {
             throw new LogicException('Poison message '.$reservation->receipt.' cannot be acknowledged.');
         }
 
+        /**
+         * @throws \InvalidArgumentException
+         */
+        #[\Override]
         public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
         {
             if ($limit < 1 || $visibilitySeconds <= 0.0) {
@@ -134,11 +148,16 @@ test('consumer rejects poison payloads once without invoking retry or handlers',
             ];
         }
 
+        #[\Override]
         public function reject(Reservation $reservation): void
         {
             $this->rejected += $reservation->attempt;
         }
 
+        /**
+         * @throws LogicException
+         */
+        #[\Override]
         public function release(Reservation $reservation, float $delaySeconds = 0.0): void
         {
             throw new LogicException(sprintf(
@@ -148,6 +167,7 @@ test('consumer rejects poison payloads once without invoking retry or handlers',
             ));
         }
 
+        #[\Override]
         public function size(string $queue): int
         {
             return $queue === 'default' ? 0 : 1;
@@ -193,6 +213,10 @@ test('consumer retries middleware failures with reservation context and then ack
         /** @param list<HandlerContext> $contexts */
         public function __construct(public array &$contexts) {}
 
+        /**
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
@@ -242,13 +266,19 @@ test('consumer records exhausted middleware failures and acknowledges successful
         'work',
     );
     $throwing = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         * @throws RuntimeException
+         */
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            unset($next);
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Consumer middleware arguments are inconsistent.');
             }
 
@@ -269,13 +299,18 @@ test('consumer records exhausted middleware failures and acknowledges successful
     $handled = 0;
     $transport->send(new Envelope(new TestCommand('cached')), 'work');
     $shortCircuit = new class implements HandlerMiddleware {
+        /**
+         * @throws LogicException
+         */
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,
             HandlerContext $context,
             callable $next,
         ): mixed {
-            if ($message !== $envelope->message || $context->queue === '' || !is_callable($next)) {
+            unset($next);
+            if ($message !== $envelope->message || $context->queue === '') {
                 throw new LogicException('Consumer middleware arguments are inconsistent.');
             }
 
@@ -308,6 +343,7 @@ test('execution scope surrounds the complete middleware pipeline', function (): 
         /** @param list<string> $events */
         public function __construct(public array &$events) {}
 
+        #[\Override]
         public function run(Envelope $envelope, callable $handler): mixed
         {
             $this->events[] = 'scope:before';
@@ -323,6 +359,7 @@ test('execution scope surrounds the complete middleware pipeline', function (): 
         /** @param list<string> $events */
         public function __construct(public array &$events) {}
 
+        #[\Override]
         public function process(
             object $message,
             Envelope $envelope,

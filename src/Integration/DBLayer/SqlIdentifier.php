@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Integration\DBLayer;
 
 final class SqlIdentifier
 {
+    /**
+     * @throws \InvalidArgumentException
+     */
     public static function quote(string $identifier, string $driver): string
     {
         $segments = explode('.', $identifier);

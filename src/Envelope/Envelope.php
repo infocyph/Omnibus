@@ -75,7 +75,10 @@ final readonly class Envelope
         return new self($this->message, [...$this->stamps, ...$stamps]);
     }
 
-    /** @param class-string<Stamp> ...$types */
+    /**
+     * @param class-string<Stamp> ...$types
+     * @throws \InvalidArgumentException
+     */
     public function without(string ...$types): self
     {
         if ($types === []) {
@@ -86,22 +89,26 @@ final readonly class Envelope
             self::assertStampType($type);
         }
 
-        $removed = false;
-        $retained = [];
-        foreach ($this->stamps as $stamp) {
+        $retained = null;
+        foreach ($this->stamps as $index => $stamp) {
             foreach ($types as $type) {
                 if ($stamp instanceof $type) {
-                    $removed = true;
+                    $retained ??= array_slice($this->stamps, 0, $index);
 
                     continue 2;
                 }
             }
-            $retained[] = $stamp;
+            if ($retained !== null) {
+                $retained[] = $stamp;
+            }
         }
 
-        return $removed ? new self($this->message, $retained) : $this;
+        return $retained === null ? $this : new self($this->message, $retained);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     */
     private static function assertStampType(string $type): void
     {
         if (!is_a($type, Stamp::class, true)) {

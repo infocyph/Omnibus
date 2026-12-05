@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infocyph\Omnibus\Serialization;
 
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Internal\JsonValue;
 
 final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
 {
@@ -17,6 +18,9 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
     /** @var positive-int */
     private int $maximumStamps;
 
+    /**
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     public function __construct(
         private MessageCodecRegistry $messages,
         private StampCodecRegistry $stamps,
@@ -29,6 +33,13 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         $this->maximumStamps = self::positive($maximumStamps, 'Maximum stamps');
     }
 
+    /**
+     * @throws \LengthException When the envelope exceeds configured bounds.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \JsonException When JSON encoding or decoding fails.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
+    #[\Override]
     public function decode(string $payload): Envelope
     {
         if ($payload === '' || strlen($payload) > $this->maximumBytes) {
@@ -68,6 +79,13 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         );
     }
 
+    /**
+     * @throws \LengthException When the envelope exceeds configured bounds.
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     * @throws \JsonException When JSON encoding or decoding fails.
+     * @throws \Throwable Propagated by a registered codec or caller callback.
+     */
+    #[\Override]
     public function encode(Envelope $envelope): string
     {
         $messageCodec = $this->messages->forMessage($envelope->message);
@@ -75,6 +93,9 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
             $messageCodec->encode($envelope->message),
             'message.data',
         );
+        if (!$messageCodec instanceof CallbackMessageCodec) {
+            JsonValue::assert($messageData, 0, 512);
+        }
         $encodedStamps = [];
         foreach ($envelope->stamps() as $stamp) {
             if (count($encodedStamps) >= $this->maximumStamps) {
@@ -97,7 +118,8 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
                 'stamps' => $encodedStamps,
             ],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-            $this->maximumDepth,
+            // PHP decoding requires the depth limit to exceed the wire's container depth.
+            $this->maximumDepth - 1,
         );
         if (strlen($payload) > $this->maximumBytes) {
             throw new \LengthException('Encoded envelope exceeds the configured payload limit.');
@@ -106,7 +128,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $payload;
     }
 
-    /** @return int<2, 512> */
+    /**
+     * @return int<2, 512>
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private static function depth(int $value): int
     {
         if ($value < 2 || $value > 512) {
@@ -116,7 +141,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $value;
     }
 
-    /** @return positive-int */
+    /**
+     * @return positive-int
+     * @throws \InvalidArgumentException When configuration, queue, timing or input values are invalid.
+     */
     private static function positive(int $value, string $field): int
     {
         if ($value < 1) {
@@ -126,11 +154,22 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $value;
     }
 
-    /** @return array<string, bool|float|int|string|null> */
+    /**
+     * @return array<string, bool|float|int|string|null>
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function scalarMap(mixed $value, string $field): array
     {
-        $values = self::stringMap($value, $field);
-        foreach ($values as $item) {
+        if (!is_array($value)) {
+            throw new \UnexpectedValueException(sprintf('Envelope field "%s" must be an object.', $field));
+        }
+        $values = [];
+        foreach ($value as $key => $item) {
+            if (!is_string($key)) {
+                throw new \UnexpectedValueException(
+                    sprintf('Envelope field "%s" must have string keys.', $field),
+                );
+            }
             if (
                 !is_bool($item)
                 && !is_float($item)
@@ -147,12 +186,16 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
                     sprintf('Envelope field "%s" must contain only finite floats.', $field),
                 );
             }
+            $values[$key] = $item;
         }
 
         return $values;
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function string(array $data, string $key): string
     {
         $value = $data[$key] ?? null;
@@ -163,7 +206,10 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
         return $value;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
+     */
     private static function stringMap(mixed $value, string $field): array
     {
         if (!is_array($value)) {

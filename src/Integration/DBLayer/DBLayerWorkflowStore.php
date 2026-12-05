@@ -36,6 +36,10 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
 
     private string $workflows;
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
     public function __construct(
         private Connection $connection,
         private EnvelopeSerializer $serializer,
@@ -50,6 +54,16 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         $this->items = SqlIdentifier::quote($this->itemTable, $driver);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws WorkflowInconsistentDelivery When a transition conflicts with the recorded item state.
+     */
+    #[\Override]
     public function cancel(string $id): WorkflowTransition
     {
         return $this->stateTransaction(function (Connection $connection) use ($id): WorkflowTransition {
@@ -79,6 +93,16 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         });
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
+    #[\Override]
     public function claimPending(
         string $id,
         int $limit = 100,
@@ -119,6 +143,14 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return $resolved;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     */
+    #[\Override]
     public function confirmDispatched(string $id, string $itemId, string $claimToken): void
     {
         $confirmed = $this->connection->transaction(function (Connection $connection) use (
@@ -148,16 +180,44 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         }
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
+    #[\Override]
     public function createBatch(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'batch', $envelopes, $queue);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
+    #[\Override]
     public function createChain(string $id, array $envelopes, string $queue): void
     {
         $this->create($id, 'chain', $envelopes, $queue);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws WorkflowInconsistentDelivery When a transition conflicts with the recorded item state.
+     */
+    #[\Override]
     public function fail(string $id, string $itemId, int $index): WorkflowTransition
     {
         return $this->stateTransaction(function (Connection $connection) use ($id, $itemId, $index): WorkflowTransition {
@@ -196,6 +256,17 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         });
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
+    #[\Override]
     public function find(string $id): ?WorkflowState
     {
         $rows = $this->connection->select(
@@ -206,16 +277,36 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return isset($rows[0]) ? $this->hydrateState($rows[0]) : null;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
+    #[\Override]
     public function findItemByMessageId(string $messageId): ?WorkflowItem
     {
         $rows = $this->writerSelect(
-            "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} WHERE message_id = ?",
+            "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} WHERE message_id = ?",
             [$messageId],
         );
 
         return isset($rows[0]) ? $this->hydrateItem($rows[0]) : null;
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     */
+    #[\Override]
     public function itemStatus(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $rows = $this->writerSelect(
@@ -229,6 +320,15 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return self::status($rows[0]);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     */
     public function itemStatusForUpdate(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $sql = match ($this->connection->getDriverName()) {
@@ -247,6 +347,20 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return self::status($rows[0]);
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws WorkflowInconsistentDelivery When a transition conflicts with the recorded item state.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     */
+    #[\Override]
     public function markHandled(string $id, string $itemId, int $index): WorkflowItemStatus
     {
         $changed = $this->connection->update(
@@ -273,6 +387,14 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         ));
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     */
+    #[\Override]
     public function releaseDispatchClaim(string $id, string $itemId, string $claimToken): void
     {
         $changed = $this->connection->update(
@@ -287,6 +409,16 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         }
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws WorkflowInconsistentDelivery When a transition conflicts with the recorded item state.
+     */
+    #[\Override]
     public function succeed(string $id, string $itemId, int $index): WorkflowTransition
     {
         return $this->stateTransaction(function (Connection $connection) use ($id, $itemId, $index): WorkflowTransition {
@@ -327,7 +459,10 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return $this->connection === $connection;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     */
     private static function int(array $row, string $key): int
     {
         $value = $row[$key] ?? null;
@@ -346,14 +481,20 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return $state->succeeded + $state->failed + $state->cancelled === $state->total;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     */
     private static function status(array $row): WorkflowItemStatus
     {
         return WorkflowItemStatus::tryFrom(self::string($row, 'item_status'))
             ?? throw new \UnexpectedValueException('Stored workflow item status is invalid.');
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     */
     private static function string(array $row, string $key): string
     {
         $value = $row[$key] ?? null;
@@ -364,6 +505,9 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return $value;
     }
 
+    /**
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
     private static function validateClaim(int $limit, float $leaseSeconds): void
     {
         if ($limit < 1 || $limit > 1_000 || !is_finite($leaseSeconds) || $leaseSeconds <= 0.0) {
@@ -373,7 +517,20 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         }
     }
 
-    /** @return list<WorkflowDispatchClaim> */
+    /**
+     * @return list<WorkflowDispatchClaim>
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \Exception When generating the claim token fails.
+     * @throws \RuntimeException When the claim update count differs from the selected rows.
+     */
     private function claimPendingWithinTransaction(
         Connection $connection,
         string $id,
@@ -413,13 +570,19 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
     /**
      * @param string $kind One of ``batch`` or ``chain``.
      * @param list<Envelope> $envelopes
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
      */
     private function create(string $id, string $kind, array $envelopes, string $queue): void
     {
         if ($kind !== 'batch' && $kind !== 'chain') {
             throw new \InvalidArgumentException('Workflow kind must be batch or chain.');
         }
-        if ($id === '' || strlen($id) > 26 || $envelopes === [] || count($envelopes) > 1_000) {
+        if (preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $id) !== 1 || strlen($id) > 26 || $envelopes === [] || count($envelopes) > 1_000) {
             throw new \InvalidArgumentException('Workflows require an ID and between 1 and 1000 messages.');
         }
         QueueName::assert($queue);
@@ -433,37 +596,19 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
                 "INSERT INTO {$this->workflows} (id, kind, workflow_status, total, succeeded, failed, cancelled) VALUES (?, ?, 'pending', ?, 0, 0, 0)",
                 [$id, $kind, count($envelopes)],
             );
-            $rows = [];
-            foreach ($envelopes as $index => $envelope) {
-                $itemId = ULID::generateMonotonic();
-                $envelope = $envelope->without(ChainStamp::class, BatchStamp::class);
-                if (!$envelope->last(MessageIdStamp::class) instanceof MessageIdStamp) {
-                    $envelope = $envelope->with(new MessageIdStamp(ULID::generateMonotonic()));
-                }
-                $stamp = $kind === 'chain'
-                    ? new ChainStamp($id, $itemId, $index)
-                    : new BatchStamp($id, $itemId, $index);
-                $rows[] = [
-                    'workflow_id' => $id,
-                    'item_id' => $itemId,
-                    'message_id' => $envelope->last(MessageIdStamp::class)->id
-                        ?? throw new \LogicException('Workflow items must have a message ID.'),
-                    'item_index' => $index,
-                    'queue_name' => $queue,
-                    'payload' => StoredPayload::encode($this->serializer->encode($envelope->with($stamp))),
-                    'item_status' => 'pending',
-                    'dispatch_claim_token' => null,
-                    'dispatch_claim_until' => null,
-                    'handled_at' => null,
-                ];
+            $chunkSize = $connection->safeBatchSize(parametersPerRow: 10, requested: 100);
+            foreach (array_chunk($envelopes, $chunkSize, true) as $chunk) {
+                $this->insertItems($connection, $this->itemRows($id, $kind, $queue, $chunk));
             }
-            $this->insertItems($connection, $rows);
         }, 3);
     }
 
     /**
      * @param list<array<string, mixed>> $rows
      * @return list<WorkflowDispatchClaim>
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
      */
     private function hydrateClaims(array $rows, string $token, int $expiresAt): array
     {
@@ -475,19 +620,37 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         return $claims;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     */
     private function hydrateItem(array $row): WorkflowItem
     {
+        $envelope = $this->serializer->decode(StoredPayload::decode(self::string($row, 'payload')));
+        $messageId = $envelope->last(MessageIdStamp::class);
+        if ($messageId === null || $messageId->id !== self::string($row, 'message_id')) {
+            throw new \UnexpectedValueException('Stored workflow message identity does not match its payload.');
+        }
+        if ($envelope->last(BatchStamp::class) === null && $envelope->last(ChainStamp::class) === null) {
+            throw new \UnexpectedValueException('Stored workflow payload has no workflow identity.');
+        }
+
         return new WorkflowItem(
             self::string($row, 'workflow_id'),
             self::string($row, 'item_id'),
             self::int($row, 'item_index'),
             self::string($row, 'queue_name'),
-            $this->serializer->decode(StoredPayload::decode(self::string($row, 'payload'))),
+            $envelope,
         );
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
     private function hydrateState(array $row): WorkflowState
     {
         $status = WorkflowStatus::tryFrom(self::string($row, 'workflow_status'));
@@ -511,23 +674,67 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
      * raw insert path so PostgreSQL is not asked for an absent generated ID.
      *
      * @param list<array<string, mixed>> $rows
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \RuntimeException When DBLayer does not insert the items.
      */
     private function insertItems(Connection $connection, array $rows): void
     {
-        $chunkSize = $connection->safeBatchSize(
-            parametersPerRow: count($rows[0]),
-            requested: 100,
-        );
-        foreach (array_chunk($rows, $chunkSize) as $chunk) {
-            $builder = $connection->table($this->itemTable);
-            $compiled = $connection->getCompiler()->compile($builder->toInsertPayload($chunk));
-            if (!$connection->insert($compiled->sql, $compiled->bindings)) {
-                throw new \RuntimeException('DBLayer did not insert workflow items.');
-            }
+        $builder = $connection->table($this->itemTable);
+        $compiled = $connection->getCompiler()->compile($builder->toInsertPayload($rows));
+        if (!$connection->insert($compiled->sql, $compiled->bindings)) {
+            throw new \RuntimeException('DBLayer did not insert workflow items.');
         }
     }
 
-    /** @param list<array<string, mixed>> $rows */
+    /**
+     * @param array<int, Envelope> $envelopes
+     * @return list<array<string, mixed>>
+     * @throws \Throwable Propagated by identifier generation or the caller-provided serializer.
+     */
+    private function itemRows(string $id, string $kind, string $queue, array $envelopes): array
+    {
+        $rows = [];
+        foreach ($envelopes as $index => $envelope) {
+            $itemId = ULID::generateMonotonic();
+            $envelope = $envelope->without(ChainStamp::class, BatchStamp::class);
+            $messageId = $envelope->last(MessageIdStamp::class);
+            if ($messageId === null) {
+                $messageId = new MessageIdStamp(ULID::generateMonotonic());
+                $envelope = $envelope->with($messageId);
+            }
+            $stamp = $kind === 'chain'
+                ? new ChainStamp($id, $itemId, $index)
+                : new BatchStamp($id, $itemId, $index);
+            $rows[] = [
+                'workflow_id' => $id,
+                'item_id' => $itemId,
+                'message_id' => $messageId->id,
+                'item_index' => $index,
+                'queue_name' => $queue,
+                'payload' => StoredPayload::encode($this->serializer->encode($envelope->with($stamp))),
+                'item_status' => 'pending',
+                'dispatch_claim_token' => null,
+                'dispatch_claim_until' => null,
+                'handled_at' => null,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \RuntimeException When the claim update count differs from the selected rows.
+     */
     private function markRowsDispatching(
         Connection $connection,
         string $id,
@@ -549,7 +756,15 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         }
     }
 
-    /** @return list<array<string, mixed>> */
+    /**
+     * @return list<array<string, mixed>>
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     */
     private function pendingClaimRows(
         Connection $connection,
         string $id,
@@ -561,17 +776,28 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
             ? " AND NOT EXISTS (SELECT 1 FROM {$this->items} AS earlier WHERE earlier.workflow_id = current_item.workflow_id AND earlier.item_index < current_item.item_index AND earlier.item_status <> 'succeeded')"
             : '';
         $sql = match ($connection->getDriverName()) {
-            'mysql' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
-            'mariadb' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
-            'pgsql' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
-            'sqlite' => "SELECT workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit}",
-            'mssql' => "SELECT TOP ({$resolvedLimit}) workflow_id, item_id, item_index, queue_name, payload FROM {$this->items} AS current_item WITH (UPDLOCK, READPAST, ROWLOCK) WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index",
+            'mysql' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
+            'mariadb' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
+            'pgsql' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit} FOR UPDATE SKIP LOCKED",
+            'sqlite' => "SELECT workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index LIMIT {$resolvedLimit}",
+            'mssql' => "SELECT TOP ({$resolvedLimit}) workflow_id, item_id, item_index, queue_name, message_id, payload FROM {$this->items} AS current_item WITH (UPDLOCK, READPAST, ROWLOCK) WHERE workflow_id = ? AND item_status = 'pending'{$chainPredecessor} ORDER BY item_index",
             default => throw new \LogicException('Unsupported DBLayer workflow driver.'),
         };
 
         return array_values($connection->select($sql, [$id]));
     }
 
+    /**
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws \Infocyph\DBLayer\Exceptions\QueryException When a statement or binding limit is rejected.
+     * @throws \Infocyph\DBLayer\Exceptions\SecurityException When DBLayer rejects a statement.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws \UnexpectedValueException When persisted workflow data is malformed.
+     * @throws \InvalidArgumentException When workflow inputs or timestamps are outside their supported ranges.
+     */
     private function required(string $id, bool $forUpdate = false): WorkflowState
     {
         if (!$forUpdate) {
@@ -594,7 +820,16 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
             : throw new WorkflowNotFound(sprintf('Workflow "%s" was not found.', $id));
     }
 
-    /** @param callable(Connection):WorkflowTransition $operation */
+    /**
+     * @param callable(Connection):WorkflowTransition $operation
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
+     * @throws WorkflowNotFound When the requested workflow or item does not exist.
+     * @throws WorkflowInconsistentDelivery When a transition conflicts with the recorded item state.
+     */
     private function stateTransaction(callable $operation): WorkflowTransition
     {
         try {
@@ -617,6 +852,11 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
     /**
      * @param array<int|string, mixed> $bindings
      * @return array<int, array<string, mixed>>
+     * @throws \Infocyph\DBLayer\Exceptions\ConnectionException When database connectivity or configuration fails.
+     * @throws TransactionException When transaction execution fails.
+     * @throws \Infocyph\Runwire\Exception\CancelledException When a bound host operation is cancelled.
+     * @throws \LogicException When the runtime or persisted workflow state is inconsistent.
+     * @throws \Throwable Propagated by DBLayer, its driver or caller-provided codec/runtime callbacks.
      */
     private function writerSelect(string $sql, array $bindings): array
     {

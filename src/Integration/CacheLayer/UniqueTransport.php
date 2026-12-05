@@ -30,12 +30,17 @@ final readonly class UniqueTransport implements AtomicWorkflowTransport, Transpo
             : \Closure::fromCallable($cleanupFailure);
     }
 
+    #[\Override]
     public function acknowledge(Reservation $reservation): void
     {
         $this->inner->acknowledge($reservation);
         $this->releaseLease($reservation);
     }
 
+    /**
+     * @throws \LogicException
+     */
+    #[\Override]
     public function acknowledgeWorkflow(
         Reservation $reservation,
         WorkflowStore $store,
@@ -50,17 +55,24 @@ final readonly class UniqueTransport implements AtomicWorkflowTransport, Transpo
         return $transition;
     }
 
+    #[\Override]
     public function receive(string $queue, int $limit = 1, float $visibilitySeconds = 60.0): iterable
     {
         return $this->inner->receive($queue, $limit, $visibilitySeconds);
     }
 
+    #[\Override]
     public function reject(Reservation $reservation): void
     {
         $this->inner->reject($reservation);
         $this->releaseLease($reservation);
     }
 
+    /**
+     * @throws \InvalidArgumentException
+     * @throws LeaseLost
+     */
+    #[\Override]
     public function release(Reservation $reservation, float $delaySeconds = 0.0): void
     {
         if (!is_finite($delaySeconds) || $delaySeconds < 0.0) {
@@ -83,16 +95,19 @@ final readonly class UniqueTransport implements AtomicWorkflowTransport, Transpo
         $this->inner->release($reservation, $delaySeconds);
     }
 
+    #[\Override]
     public function send(Envelope $envelope, string $queue): Envelope
     {
         return $this->inner->send($envelope, $queue);
     }
 
+    #[\Override]
     public function size(string $queue): int
     {
         return $this->inner->size($queue);
     }
 
+    #[\Override]
     public function supportsWorkflowStore(WorkflowStore $store): bool
     {
         return $this->inner instanceof AtomicWorkflowTransport

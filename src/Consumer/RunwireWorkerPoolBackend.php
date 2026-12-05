@@ -20,13 +20,24 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
 
     private ?Supervisor $supervisor = null;
 
+    #[\Override]
     public function requestStop(): void
     {
         $this->stopRequested = true;
         $this->supervisor?->stop();
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \InvalidArgumentException When the supplied timing or worker configuration is invalid.
+     * @throws \OverflowException When Runwire cannot allocate another loop identifier.
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \Infocyph\Runwire\Exception\ListenerException When a supervisor listener fails.
+     * @throws SupervisorException When the supervisor rejects a worker group.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
+    #[\Override]
     public function run(
         \Closure $workerFactory,
         int $concurrency,
@@ -68,12 +79,15 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         $this->throwFailure($lifecycleFailure, $supervisorFailure);
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     */
     private function assertRunwireAvailable(): void
     {
         foreach ([Supervisor::class, WorkerContext::class, WorkerGroup::class] as $class) {
             if (!class_exists($class)) {
                 throw new \RuntimeException(
-                    'The Runwire WorkerPool backend requires infocyph/runwire 3.0 or later within the supported 3.x line.',
+                    'The Runwire WorkerPool backend requires infocyph/runwire 4.0.1 or later within the supported 4.x line.',
                 );
             }
         }
@@ -86,7 +100,12 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
-    /** @param \Closure(int):Worker $workerFactory */
+    /**
+     * @param \Closure(int):Worker $workerFactory
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws \InvalidArgumentException When the supplied timing or worker configuration is invalid.
+     * @throws SupervisorException When the supervisor rejects a worker group.
+     */
     private function createSupervisor(
         SelectLoop $loop,
         \Closure $workerFactory,
@@ -113,7 +132,7 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
                 initialBackoffSeconds: $restartBackoffSeconds,
                 maxBackoffSeconds: max(
                     $restartBackoffSeconds,
-                    $restartBackoffSeconds * max(1, $maximumRestarts),
+                    $restartBackoffSeconds * (float) max(1, $maximumRestarts),
                 ),
             ),
             recyclePolicy: new WorkerRecyclePolicy(
@@ -128,6 +147,9 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         return $supervisor;
     }
 
+    /**
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
     private function lifecycleRequestsStop(?WorkerLifecycle $lifecycle): bool
     {
         if ($lifecycle === null) {
@@ -144,6 +166,10 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         return true;
     }
 
+    /**
+     * @throws \InvalidArgumentException When the supplied timing or worker configuration is invalid.
+     * @throws \OverflowException When Runwire cannot allocate another loop identifier.
+     */
     private function registerLifecycleTimer(
         SelectLoop $loop,
         Supervisor $supervisor,
@@ -171,6 +197,10 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         );
     }
 
+    /**
+     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
+     * @throws \Infocyph\Runwire\Exception\ListenerException When a supervisor listener fails.
+     */
     private function runSupervisor(SelectLoop $loop, Supervisor $supervisor, ?int $timer): ?SupervisorException
     {
         $failure = null;
@@ -189,6 +219,10 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         return $failure;
     }
 
+    /**
+     * @throws \RuntimeException When process support or worker supervision fails.
+     * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
+     */
     private function throwFailure(?\Throwable $lifecycleFailure, ?SupervisorException $supervisorFailure): void
     {
         if ($lifecycleFailure !== null) {

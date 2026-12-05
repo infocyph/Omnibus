@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+namespace Infocyph\Omnibus\Tests\Feature;
+
+use DateTimeImmutable;
+use DomainException;
+use Fiber;
+use Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext;
 use Infocyph\CacheLayer\Integration\Runwire\RunwireIntegration as CacheRunwireIntegration;
 use Infocyph\DBLayer\Connection\Connection;
 use Infocyph\DBLayer\Connection\ConnectionConfig;
@@ -27,9 +33,17 @@ use Infocyph\Runwire\Coroutine\CoroutineScope;
 use Infocyph\Runwire\RequestContext;
 use Infocyph\Runwire\Runtime\Enum\CancellationReason;
 use Infocyph\Runwire\Runtime\Enum\RuntimeDriver;
+use Infocyph\Runwire\Runtime\RequestExecutionPolicy;
 use Infocyph\Runwire\RuntimeCapabilities;
 use Infocyph\Runwire\RuntimeContext;
+use LogicException;
+use RuntimeException;
+use WeakMap;
+use WeakReference;
 
+/**
+ * @throws \InvalidArgumentException
+ */
 function omnibusRunwireRuntime(int $generation = 1, bool $coroutines = false): RuntimeContext
 {
     return RuntimeContext::fromCapabilities(
@@ -58,15 +72,19 @@ test('Runwire binding forwards exact host identities and restores every borrowed
     $binding->registerConnection($connection);
     CacheRunwireIntegration::bind($runtime);
 
-    $observed = [];
-    $sender = new class($binding, $connection, $observed) implements Sender {
-        /** @param array<string, mixed> $observed */
+    $sender = new class($binding, $connection) implements Sender {
+        /** @var array<string, mixed> */
+        public array $observed = [];
+
         public function __construct(
             private RunwireBinding $binding,
             private Connection $connection,
-            private array &$observed,
         ) {}
 
+        /**
+         * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -97,6 +115,7 @@ test('Runwire binding forwards exact host identities and restores every borrowed
             $request,
         );
 
+        $observed = $sender->observed;
         expect($observed['runtime'])->toBe($runtime)
             ->and($observed['request'])->toBe($request)
             ->and($observed['db_runtime'])->toBe($runtime)
@@ -147,10 +166,16 @@ test('late adapter registration in a bound callback still forwards nested dispat
         'driver' => 'sqlite',
         'database' => ':memory:',
     ]));
-    $observed = null;
-    $sender = new class($connection, $observed) implements Sender {
-        public function __construct(private Connection $connection, private mixed &$observed) {}
+    $sender = new class($connection) implements Sender {
+        /** @var array<string, mixed>|null */
+        public ?array $observed = null;
 
+        public function __construct(private Connection $connection) {}
+
+        /**
+         * @throws \Infocyph\DBLayer\Exceptions\ConnectionException
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -170,6 +195,7 @@ test('late adapter registration in a bound callback still forwards nested dispat
         $bus->dispatch(new TestCommand('late-registration'));
     }, $request);
 
+    $observed = $sender->observed;
     expect($observed['runtime'] ?? null)->toBe($runtime)
         ->and($observed['request'] ?? null)->toBe($request)
         ->and($connection->runwireBinding())->toBeNull()
@@ -179,10 +205,10 @@ test('late adapter registration in a bound callback still forwards nested dispat
 test('a host can bind CacheLayer after entering Omnibus and forward the nested operation', function (): void {
     $runtime = omnibusRunwireRuntime();
     $request = RequestContext::create($runtime);
-    $observed = null;
-    $sender = new class($observed) implements Sender {
-        public function __construct(private mixed &$observed) {}
+    $sender = new class implements Sender {
+        public ?RunwireExecutionContext $observed = null;
 
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
@@ -202,6 +228,7 @@ test('a host can bind CacheLayer after entering Omnibus and forward the nested o
             $bus->dispatch(new TestCommand('late-cache-binding'));
         }, $request);
 
+        $observed = $sender->observed;
         expect($observed?->runtime)->toBe($runtime)
             ->and($observed?->request)->toBe($request)
             ->and(CacheRunwireIntegration::current())->toBeNull()
@@ -261,7 +288,7 @@ test('one Consumer can be reused across completed Runwire requests without retai
         runwire: $binding,
     );
 
-    foreach (['first', 'second'] as $index => $requestId) {
+    foreach (['first', 'second'] as $requestId) {
         $request = RequestContext::create($runtime, requestId: $requestId);
         $transport->send(new Envelope(new TestCommand($requestId)), 'work');
         $consumer->withRunwire(
@@ -298,7 +325,7 @@ test('Runwire binding rejects invalid ownership, cancellation, and stale runtime
     $cancelled = RequestContext::create($runtime, requestId: 'cancelled');
     $cancelled->cancel(CancellationReason::HOST_CANCELLED);
     expect(fn() => $binding->withRunwire($runtime, static fn(): null => null, $cancelled))
-        ->toThrow(Infocyph\Runwire\Exception\CancelledException::class);
+        ->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
 
     expect(fn() => $binding->withRunwire(
         omnibusRunwireRuntime(generation: 1),
@@ -326,12 +353,14 @@ test('an already bound Fiber cannot resume with an obsolete Runwire generation',
     $binding = new RunwireBinding();
     $first = omnibusRunwireRuntime(generation: 1);
     $newer = omnibusRunwireRuntime(generation: 2);
-    $performedBusinessWork = false;
-    $fiber = new Fiber(function () use ($binding, $first, &$performedBusinessWork): void {
-        $binding->withRunwire($first, function () use ($binding, &$performedBusinessWork): void {
-            Fiber::suspend();
-            $binding->run(static function () use (&$performedBusinessWork): void {
-                $performedBusinessWork = true;
+    $probe = new class {
+        public bool $performedBusinessWork = false;
+    };
+    $fiber = new Fiber(function () use ($binding, $first, $probe): void {
+        $binding->withRunwire($first, function () use ($binding, $probe): void {
+            expect(Fiber::suspend())->toBeNull();
+            $binding->run(static function () use ($probe): void {
+                $probe->performedBusinessWork = true;
             });
         });
     });
@@ -340,8 +369,8 @@ test('an already bound Fiber cannot resume with an obsolete Runwire generation',
     expect($fiber->isSuspended())->toBeTrue();
     $binding->withRunwire($newer, static fn(): null => null);
 
-    expect(fn() => $fiber->resume())->toThrow(LogicException::class, 'Stale')
-        ->and($performedBusinessWork)->toBeFalse()
+    expect(fn(): mixed => $fiber->resume())->toThrow(LogicException::class, 'Stale')
+        ->and($probe->performedBusinessWork)->toBeFalse()
         ->and($fiber->isTerminated())->toBeTrue()
         ->and($binding->runtime())->toBeNull();
 });
@@ -378,19 +407,21 @@ test('closed coroutine scopes reject Runwire binding before executing callbacks'
 test('a host closing its borrowed scope blocks business work inside an active binding', function (): void {
     $binding = new RunwireBinding();
     $runtime = omnibusRunwireRuntime(coroutines: true);
-    $ran = false;
+    $probe = new class {
+        public bool $ran = false;
+    };
 
-    (new CoroutineRuntime())->run(static function (CoroutineScope $scope) use ($binding, $runtime, &$ran): void {
-        $binding->withRunwire($runtime, static function () use ($binding, $scope, &$ran): void {
+    (new CoroutineRuntime())->run(static function (CoroutineScope $scope) use ($binding, $runtime, $probe): void {
+        $binding->withRunwire($runtime, static function () use ($binding, $scope, $probe): void {
             $scope->close();
 
-            expect(fn() => $binding->run(static function () use (&$ran): void {
-                $ran = true;
+            expect(fn() => $binding->run(static function () use ($probe): void {
+                $probe->ran = true;
             }))->toThrow(LogicException::class, 'already closed');
         }, scope: $scope);
     });
 
-    expect($ran)->toBeFalse()
+    expect($probe->ran)->toBeFalse()
         ->and($binding->scope())->toBeNull();
 });
 
@@ -418,12 +449,13 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid') && functio
                 if (!is_int($childPid) || !posix_kill($childPid, $signal)) {
                     throw new RuntimeException('Unable to terminate the binding ownership probe.');
                 }
-                while (true) {
-                    usleep(10_000);
-                }
+                usleep(10_000);
+                throw new RuntimeException('Binding ownership probe did not terminate.');
             }
 
+            $status = 0;
             $reaped = pcntl_waitpid($pid, $status);
+            $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
             expect($reaped)->toBe($pid)
                 ->and(pcntl_wifsignaled($status))->toBeTrue()
                 ->and(pcntl_wtermsig($status))->toBe(SIGUSR1);
@@ -558,26 +590,56 @@ test('Runwire binding isolates concurrent request ownership by Fiber', function 
 });
 
 test('native dispatch resolves a passed context without retaining the request', function (): void {
-    $context = null;
+    $provider = new class {
+        public ?RunwireExecutionContext $context = null;
+    };
     $binding = new RunwireBinding();
-    $binding->setRunwireContextProvider(static function () use (&$context): ?\Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext {
-        return $context;
-    });
+    $binding->setRunwireContextProvider(static fn(): ?RunwireExecutionContext => $provider->context);
     $transport = new InMemoryTransport(new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00')));
     $bus = new MessageBus(new RouteMap([], new Route('memory', 'default')), new TransportRegistry(['memory' => $transport]), $binding);
     $runtime = omnibusRunwireRuntime();
     $request = RequestContext::create($runtime);
     try {
-        expect($bus->dispatch(new TestCommand('fallback')))->toBeInstanceOf(Envelope::class);
-        $context = new \Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext($runtime, $request);
-        expect($bus->dispatch(new TestCommand('borrowed')))->toBeInstanceOf(Envelope::class)
+        expect($bus->dispatch(new TestCommand('fallback'))->message)->toEqual(new TestCommand('fallback'));
+        $provider->context = new RunwireExecutionContext($runtime, $request);
+        expect($bus->dispatch(new TestCommand('borrowed'))->message)->toEqual(new TestCommand('borrowed'))
             ->and($binding->request())->toBe($request);
         $request->cancel(CancellationReason::HOST_CANCELLED);
         expect(fn() => $bus->dispatch(new TestCommand('cancelled')))->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
         $binding->cleanup(static fn(): bool => true);
-        $context = null;
+        $provider->context = null;
         expect($binding->request())->toBeNull()
-            ->and($bus->dispatch(new TestCommand('fallback-again')))->toBeInstanceOf(Envelope::class);
+            ->and($bus->dispatch(new TestCommand('fallback-again'))->message)->toEqual(new TestCommand('fallback-again'));
+    } finally {
+        $request->complete();
+    }
+});
+
+test('a Runwire cleanup completion error restores the original request', function (): void {
+    $binding = new RunwireBinding();
+    $runtime = omnibusRunwireRuntime();
+    $request = RequestContext::create($runtime);
+    try {
+        $binding->withRunwire($runtime, static function () use ($binding, $request): void {
+            $settle = static function () use ($binding): void {
+                $cleanup = $binding->request();
+                if (!$cleanup instanceof RequestContext) {
+                    throw new LogicException('A cleanup request was expected.');
+                }
+                // Use Runwire's completion hook only to inject the lifecycle failure.
+                new \ReflectionMethod(RequestContext::class, 'observeCompletion')->invoke(
+                    $cleanup,
+                    static function (): void {
+                        throw new RuntimeException('cleanup completion failed');
+                    },
+                );
+            };
+
+            expect(fn() => $binding->cleanup($settle))
+                ->toThrow(RuntimeException::class, 'cleanup completion failed')
+                ->and($binding->request())->toBe($request)
+                ->and($binding->run(static fn(): string => 'usable'))->toBe('usable');
+        }, $request);
     } finally {
         $request->complete();
     }
@@ -587,6 +649,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     $runtime = omnibusRunwireRuntime();
     $one = RequestContext::create($runtime);
     $two = RequestContext::create($runtime);
+    /** @var WeakMap<object, RunwireExecutionContext> $contexts */
     $contexts = new WeakMap();
     $binding = new RunwireBinding();
     $binding->setRunwireContextProvider(static function () use ($contexts): ?\Infocyph\CacheLayer\Integration\Runwire\RunwireExecutionContext {
@@ -596,11 +659,17 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     });
     $sender = new class($binding) implements Sender {
         public function __construct(private RunwireBinding $binding) {}
+        /**
+         * @throws LogicException
+         * @throws \Infocyph\Runwire\Exception\CancelledException
+         * @throws \Throwable
+         */
+        #[\Override]
         public function send(Envelope $envelope, string $queue): Envelope
         {
             unset($queue);
             $request = $this->binding->request();
-            Fiber::suspend($request);
+            expect(Fiber::suspend($request))->toBeNull();
             expect($this->binding->request())->toBe($request);
             $this->binding->checkpoint();
 
@@ -615,7 +684,7 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     try {
         expect($first->start())->toBe($one)->and($second->start())->toBe($two);
         $one->cancel(CancellationReason::HOST_CANCELLED);
-        expect(fn() => $first->resume())->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
+        expect(fn(): mixed => $first->resume())->toThrow(\Infocyph\Runwire\Exception\CancelledException::class);
         $second->resume();
         expect($second->getReturn())->toBeInstanceOf(Envelope::class)
             ->and($binding->request())->toBeNull();
@@ -626,5 +695,32 @@ test('provider-backed dispatch isolates overlapping Fibers and clears operation 
     } finally {
         $one->complete();
         $two->complete();
+    }
+});
+
+test('Runwire binding reports the earliest available deadline without retaining it', function (): void {
+    $binding = new RunwireBinding();
+    $runtime = omnibusRunwireRuntime(coroutines: true);
+    $request = RequestContext::create($runtime, new RequestExecutionPolicy(maxExecutionSeconds: 120.0));
+    $shorter = RequestContext::create($runtime, new RequestExecutionPolicy(maxExecutionSeconds: 60.0));
+
+    try {
+        expect($binding->remainingSeconds())->toBeNull()
+            ->and($binding->withRunwire($runtime, $binding->remainingSeconds(...)))->toBeNull();
+
+        $remaining = $binding->withRunwire($runtime, $binding->remainingSeconds(...), $request);
+        expect($remaining)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(120.0);
+
+        (new CoroutineRuntime())->runRequest($shorter, static function (CoroutineScope $scope) use ($binding, $runtime, $request): void {
+            $scopeOnly = $binding->withRunwire($runtime, $binding->remainingSeconds(...), scope: $scope);
+            $both = $binding->withRunwire($runtime, $binding->remainingSeconds(...), $request, $scope);
+
+            expect($scopeOnly)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(60.0)
+                ->and($both)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(60.0);
+        });
+        expect($binding->remainingSeconds())->toBeNull();
+    } finally {
+        $shorter->complete();
+        $request->complete();
     }
 });

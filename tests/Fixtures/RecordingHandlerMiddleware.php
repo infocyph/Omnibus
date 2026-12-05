@@ -17,6 +17,7 @@ final readonly class RecordingHandlerMiddleware implements HandlerMiddleware
         $this->record = $record(...);
     }
 
+    #[\Override]
     public function process(
         object $message,
         Envelope $envelope,
