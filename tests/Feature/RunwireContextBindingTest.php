@@ -615,6 +615,36 @@ test('native dispatch resolves a passed context without retaining the request', 
     }
 });
 
+test('a Runwire cleanup completion error restores the original request', function (): void {
+    $binding = new RunwireBinding();
+    $runtime = omnibusRunwireRuntime();
+    $request = RequestContext::create($runtime);
+    try {
+        $binding->withRunwire($runtime, static function () use ($binding, $request): void {
+            $settle = static function () use ($binding): void {
+                $cleanup = $binding->request();
+                if (!$cleanup instanceof RequestContext) {
+                    throw new LogicException('A cleanup request was expected.');
+                }
+                // Use Runwire's completion hook only to inject the lifecycle failure.
+                new \ReflectionMethod(RequestContext::class, 'observeCompletion')->invoke(
+                    $cleanup,
+                    static function (): void {
+                        throw new RuntimeException('cleanup completion failed');
+                    },
+                );
+            };
+
+            expect(fn() => $binding->cleanup($settle))
+                ->toThrow(RuntimeException::class, 'cleanup completion failed')
+                ->and($binding->request())->toBe($request)
+                ->and($binding->run(static fn(): string => 'usable'))->toBe('usable');
+        }, $request);
+    } finally {
+        $request->complete();
+    }
+});
+
 test('provider-backed dispatch isolates overlapping Fibers and clears operation bindings after failure', function (): void {
     $runtime = omnibusRunwireRuntime();
     $one = RequestContext::create($runtime);

@@ -89,8 +89,11 @@ final class RunwireBinding
         try {
             return $this->run($callback);
         } finally {
-            $cleanupRequest->complete();
-            $this->setContext($fiber, $previous);
+            try {
+                $cleanupRequest->complete();
+            } finally {
+                $this->setContext($fiber, $previous);
+            }
         }
     }
 

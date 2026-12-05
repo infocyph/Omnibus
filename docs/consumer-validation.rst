@@ -1,8 +1,8 @@
 Independent consumer validation
 ===============================
 
-Executable 3.0 examples
------------------------
+Executable examples
+-------------------
 
 These examples are intentionally standalone PHP entry points and do not
 depend on the repository's development test autoloader. With development

@@ -153,25 +153,25 @@ jobs:
           tools: composer:v2
       - name: Build distribution archive and independent project
         run: |
-          composer archive --format=zip --file=omnibus-3-preflight --dir="$RUNNER_TEMP"
-          archive="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'omnibus-3-preflight*.zip' -print -quit)"
-          test -n "$archive"
+          composer archive --format=zip --file=omnibus-preflight --dir="$RUNNER_TEMP"
+          archive="$RUNNER_TEMP/omnibus-preflight.zip"
+          test -f "$archive"
           mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/package" "$RUNNER_TEMP/consumer"
           unzip -q "$archive" -d "$RUNNER_TEMP/unpacked"
           manifest="$(find "$RUNNER_TEMP/unpacked" -name composer.json -print -quit)"
           test -n "$manifest"
           cp -a "$(dirname "$manifest")"/. "$RUNNER_TEMP/package/"
           test -f "$RUNNER_TEMP/package/src/MessageBus.php"
-          for forbidden in tests docs benchmarks examples .github vendor composer.lock; do
+          for forbidden in tests docs benchmarks examples .aws .github vendor composer.lock; do
             test ! -e "$RUNNER_TEMP/package/$forbidden"
           done
           cat > "$RUNNER_TEMP/consumer/composer.json" <<'JSON'
           {
             "name": "omnibus/isolated-consumer",
             "license": "proprietary",
-            "require": {"infocyph/omnibus": "^3.0@dev"},
+            "require": {"infocyph/omnibus": "^4.0"},
             "repositories": [{"type": "path", "url": "../package",
-              "options": {"symlink": false, "versions": {"infocyph/omnibus": "3.0.0-dev"}}}],
+              "options": {"symlink": false, "versions": {"infocyph/omnibus": "4.0.0"}}}],
             "minimum-stability": "stable"
           }
           JSON

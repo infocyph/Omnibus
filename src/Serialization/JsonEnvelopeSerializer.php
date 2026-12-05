@@ -118,7 +118,8 @@ final readonly class JsonEnvelopeSerializer implements EnvelopeSerializer
                 'stamps' => $encodedStamps,
             ],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-            $this->maximumDepth,
+            // PHP decoding requires the depth limit to exceed the wire's container depth.
+            $this->maximumDepth - 1,
         );
         if (strlen($payload) > $this->maximumBytes) {
             throw new \LengthException('Encoded envelope exceeds the configured payload limit.');

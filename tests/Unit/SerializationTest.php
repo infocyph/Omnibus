@@ -284,6 +284,25 @@ test('JSON serializer rejects payloads over configured depth and invalid UTF-8',
         ->toThrow(JsonException::class);
 });
 
+test('a JSON envelope at the configured depth limit is rejected before publication', function (): void {
+    $codec = new CallbackMessageCodec(
+        'bounded',
+        TestCommand::class,
+        static fn(TestCommand $message): array => ['value' => $message->value, 'metadata' => ['ready' => true]],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'value')),
+    );
+    $messages = new MessageCodecRegistry([$codec]);
+    $stamps = new StampCodecRegistry(CoreStampCodecs::all());
+    $envelope = new Envelope(new TestCommand('ok'), [new MessageIdStamp('id')]);
+    $tooShallow = new JsonEnvelopeSerializer($messages, $stamps, maximumDepth: 4);
+    $roundTrip = new JsonEnvelopeSerializer($messages, $stamps, maximumDepth: 5);
+
+    expect(fn() => $tooShallow->encode($envelope))->toThrow(JsonException::class);
+    $decoded = $roundTrip->decode($roundTrip->encode($envelope));
+    expect($decoded->message)->toEqual($envelope->message)
+        ->and($decoded->last(MessageIdStamp::class)?->id)->toBe('id');
+});
+
 test('callback message codecs reject nested JsonSerializable objects without invoking their hooks', function (): void {
     $value = new class implements \JsonSerializable {
         public int $calls = 0;
