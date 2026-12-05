@@ -49,7 +49,9 @@ version to the current application object.
        ),
    ]);
 
-Encoder output is validated before JSON encoding. Stamp payloads must be
+Callback encoder output is validated with a bounded recursive type check
+before JSON encoding, preventing rejected objects from invoking
+``JsonSerializable::jsonSerialize()``. Stamp payloads must be
 string-keyed scalar maps. Message payload roots must be string-keyed maps and
 may contain nested JSON-compatible structures, bounded by the global byte and
 depth limits. Numeric-root message maps, objects, resources, and non-finite

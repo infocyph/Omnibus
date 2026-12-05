@@ -282,3 +282,25 @@ test('JSON serializer rejects payloads over configured depth and invalid UTF-8',
         ->and(fn() => $serializer->decode($invalidWire))
         ->toThrow(JsonException::class);
 });
+
+test('callback message codecs reject nested JsonSerializable objects without invoking their hooks', function (): void {
+    $value = new class implements \JsonSerializable {
+        public int $calls = 0;
+
+        #[\Override]
+        public function jsonSerialize(): array
+        {
+            $this->calls++;
+
+            return ['unexpected' => true];
+        }
+    };
+    $codec = new CallbackMessageCodec(
+        'no-object-hooks',
+        TestCommand::class,
+        static fn(TestCommand $message): array => ['nested' => ['value' => $value], 'message' => $message->value],
+        static fn(array $data): TestCommand => new TestCommand(TestSerializer::stringField($data, 'message')),
+    );
+    expect(fn() => $codec->encode(new TestCommand('test')))->toThrow(UnexpectedValueException::class)
+        ->and($value->calls)->toBe(0);
+});

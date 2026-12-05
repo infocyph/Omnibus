@@ -98,6 +98,16 @@ final readonly class CallbackMessageCodec implements MessageCodec
      */
     private static function validatePayload(array $payload, string $name): array
     {
+        foreach ($payload as $key => $value) {
+            if (!is_string($key)) {
+                throw new \UnexpectedValueException(sprintf(
+                    'Codec "%s" must encode a string-keyed message map.',
+                    $name,
+                ));
+            }
+            self::validateValue($value, $name, 1);
+        }
+
         try {
             if (json_encode($payload, 0, 512) === false) {
                 throw new \JsonException(json_last_error_msg(), json_last_error());
@@ -108,23 +118,13 @@ final readonly class CallbackMessageCodec implements MessageCodec
                 previous: $failure,
             );
         }
-        foreach ($payload as $key => $value) {
-            if (!is_string($key)) {
-                throw new \UnexpectedValueException(sprintf(
-                    'Codec "%s" must encode a string-keyed message map.',
-                    $name,
-                ));
-            }
-            self::validateValue($value, $name);
-        }
-
         return $payload;
     }
 
     /**
      * @throws \UnexpectedValueException When backend or codec data violates its expected shape.
      */
-    private static function validateValue(mixed $value, string $name): void
+    private static function validateValue(mixed $value, string $name, int $depth): void
     {
         if (
             $value === null
@@ -135,7 +135,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
         ) {
             return;
         }
-        if (!is_array($value)) {
+        if (!is_array($value) || $depth >= 512) {
             throw new \UnexpectedValueException(sprintf(
                 'Codec "%s" must encode only JSON-compatible values.',
                 $name,
@@ -150,7 +150,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
                     $name,
                 ));
             }
-            self::validateValue($item, $name);
+            self::validateValue($item, $name, $depth + 1);
         }
     }
 }

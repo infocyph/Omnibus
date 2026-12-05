@@ -34,6 +34,7 @@ final readonly class Broadcast
             self::validateChannel($channel);
         }
 
+        self::validatePayload($payload, 0);
         try {
             $encoded = json_encode(
                 $payload,
@@ -49,7 +50,6 @@ final readonly class Broadcast
         if (strlen($encoded) > $maximumPayloadBytes) {
             throw new \LengthException('Broadcast payload exceeds the configured byte limit.');
         }
-        self::validatePayload($payload);
     }
 
     /**
@@ -65,7 +65,7 @@ final readonly class Broadcast
     /**
      * @throws \InvalidArgumentException When the supplied input violates supported bounds.
      */
-    private static function validatePayload(mixed $value): void
+    private static function validatePayload(mixed $value, int $depth): void
     {
         if (
             $value === null
@@ -76,7 +76,7 @@ final readonly class Broadcast
         ) {
             return;
         }
-        if (!is_array($value)) {
+        if (!is_array($value) || $depth >= 64) {
             throw new \InvalidArgumentException('Broadcast payload must contain JSON-compatible values.');
         }
 
@@ -85,7 +85,7 @@ final readonly class Broadcast
             if (!$list && !is_string($key)) {
                 throw new \InvalidArgumentException('Broadcast payload maps must use string keys.');
             }
-            self::validatePayload($item);
+            self::validatePayload($item, $depth + 1);
         }
     }
 }

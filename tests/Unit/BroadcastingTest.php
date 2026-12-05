@@ -86,3 +86,20 @@ test('broadcast recursion guards reject cyclic and excessively deep payloads', f
         fclose($resource);
     }
 });
+
+test('broadcast rejects nested JsonSerializable objects without calling serialization hooks', function (): void {
+    $value = new class implements JsonSerializable {
+        public int $calls = 0;
+
+        #[\Override]
+        public function jsonSerialize(): array
+        {
+            $this->calls++;
+
+            return ['unexpected' => true];
+        }
+    };
+    expect(fn() => new Broadcast('object', [new Channel('channel')], ['nested' => ['value' => $value]]))
+        ->toThrow(InvalidArgumentException::class)
+        ->and($value->calls)->toBe(0);
+});
