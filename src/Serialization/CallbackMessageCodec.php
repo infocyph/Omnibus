@@ -118,6 +118,7 @@ final readonly class CallbackMessageCodec implements MessageCodec
                 previous: $failure,
             );
         }
+
         return $payload;
     }
 

@@ -91,6 +91,7 @@ test('broadcast rejects nested JsonSerializable objects without calling serializ
     $value = new class implements JsonSerializable {
         public int $calls = 0;
 
+        /** @return array{unexpected: true} */
         #[\Override]
         public function jsonSerialize(): array
         {

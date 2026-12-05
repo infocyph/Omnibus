@@ -35,6 +35,7 @@ final readonly class Broadcast
         }
 
         self::validatePayload($payload, 0);
+
         try {
             $encoded = json_encode(
                 $payload,
