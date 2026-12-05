@@ -498,3 +498,24 @@ test('anonymous failure classes omit runtime-specific source paths', function ()
         ->and($failure->reason)->toBe('failure')
         ->and($failure->payload)->toBe('raw');
 });
+
+test('in-memory failure listing preserves insertion order and list keys within the requested limit', function (): void {
+    $store = new InMemoryFailureStore();
+    $now = new DateTimeImmutable('2026-01-01T00:00:00+00:00');
+    foreach (['third', 'first', 'second'] as $id) {
+        $store->add(FailedMessage::decoded(
+            $id,
+            'work',
+            new Envelope(new TestCommand($id)),
+            1,
+            $now,
+            RuntimeException::class,
+            'failed',
+        ));
+    }
+
+    expect(array_keys($store->all(2)))->toBe([0, 1])
+        ->and(array_map(static fn(FailedMessage $failure): string => $failure->id, $store->all(2)))
+        ->toBe(['third', 'first'])
+        ->and($store->all())->toHaveCount(3);
+});

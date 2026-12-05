@@ -54,7 +54,7 @@ final class InMemoryFailureStore implements FailureStore
             throw new \InvalidArgumentException('Failure list limit must be between 1 and 1000.');
         }
 
-        return array_slice(array_values($this->failures), 0, $limit);
+        return array_values(array_slice($this->failures, 0, $limit));
     }
 
     /**
