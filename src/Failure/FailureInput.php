@@ -8,6 +8,17 @@ final class FailureInput
 {
     public const int MAX_REASON_BYTES = 16_384;
 
+    public static function className(string $class): string
+    {
+        // Anonymous class names include a NUL-delimited source path and process-local suffix.
+        $anonymous = strpos($class, "@anonymous\0");
+        if ($anonymous !== false) {
+            $class = substr($class, 0, $anonymous + strlen('@anonymous'));
+        }
+
+        return self::reason($class);
+    }
+
     public static function id(string $candidate, string $queue, string $receipt): string
     {
         if (
@@ -42,17 +53,6 @@ final class FailureInput
         }
 
         return $reason;
-    }
-
-    public static function className(string $class): string
-    {
-        // Anonymous class names include a NUL-delimited source path and process-local suffix.
-        $anonymous = strpos($class, "@anonymous\0");
-        if ($anonymous !== false) {
-            $class = substr($class, 0, $anonymous + strlen('@anonymous'));
-        }
-
-        return self::reason($class);
     }
 
     private static function decodedReason(mixed $value): string

@@ -9,9 +9,9 @@ use Infocyph\Omnibus\Transport\QueueName;
 
 final readonly class FailedMessage
 {
-    public string $reason;
-
     public string $failureClass;
+
+    public string $reason;
 
     /**
      * @throws \InvalidArgumentException

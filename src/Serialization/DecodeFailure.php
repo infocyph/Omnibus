@@ -8,11 +8,11 @@ use Infocyph\Omnibus\Failure\FailureInput;
 
 final readonly class DecodeFailure
 {
+    public string $failureClass;
+
     public string $payload;
 
     public string $reason;
-
-    public string $failureClass;
 
     public bool $truncated;
 
