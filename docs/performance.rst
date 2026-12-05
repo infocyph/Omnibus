@@ -108,6 +108,14 @@ The script creates a fresh request per operation, checks binding restoration
 and queue drainage, and measures post-warmup PHP allocated-memory growth.
 It does not certify cross-process RSS or HTTP capacity.
 
+The hosted endurance workflow runs these existing component and 300-second
+probes on PHP 8.4, 8.5 and 8.6. It records the revision, exact dependency
+inventory, lock hash and JSON evidence for each lane. Consumer, durable and
+workflow runs each exercise 10,000 items, while native and Runwire pools each
+complete at least 100 recycle cycles. The persistent-host probe preserves its
+16 MiB post-warmup allocation limit and exact 32 unique effects. These results
+supplement, rather than replace, the matched HTTP performance gate.
+
 To characterize retention with a large SQLite failure history, run:
 
 .. code-block:: console
