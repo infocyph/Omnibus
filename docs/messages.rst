@@ -47,10 +47,10 @@ Boundary limits
 ---------------
 
 * Queue names contain 1 through 191 valid UTF-8 bytes and no ASCII control characters.
-* Transport names contain 1 through 100 bytes.
+* Transport names contain 1 through 100 valid UTF-8 bytes without ASCII control characters.
 * Message IDs contain 1 through 191 valid UTF-8 bytes without ASCII control characters;
-  workflow and workflow-item IDs
-  contain at most 26 bytes.
+  workflow and workflow-item IDs contain 1 through 26 valid UTF-8 bytes without
+  ASCII control characters.
 * Receive and workflow-pending limits contain 1 through 1000 items.
 * Delays and visibility timeouts must be finite and non-negative (strictly
   positive for visibility).

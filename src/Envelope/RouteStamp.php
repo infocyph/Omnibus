@@ -18,10 +18,10 @@ final readonly class RouteStamp implements Stamp
         if (
             $transport === ''
             || strlen($transport) > 100
-            || preg_match('/[\x00-\x1F\x7F]/D', $transport) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $transport) !== 0
         ) {
             throw new \InvalidArgumentException(
-                'Transport names must contain between 1 and 100 bytes without control characters.',
+                'Transport names must contain between 1 and 100 UTF-8 bytes without ASCII control characters.',
             );
         }
         QueueName::assert($queue);

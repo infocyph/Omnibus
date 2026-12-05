@@ -582,7 +582,7 @@ final readonly class DBLayerWorkflowStore implements WorkflowStore
         if ($kind !== 'batch' && $kind !== 'chain') {
             throw new \InvalidArgumentException('Workflow kind must be batch or chain.');
         }
-        if ($id === '' || strlen($id) > 26 || $envelopes === [] || count($envelopes) > 1_000) {
+        if (preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $id) !== 1 || strlen($id) > 26 || $envelopes === [] || count($envelopes) > 1_000) {
             throw new \InvalidArgumentException('Workflows require an ID and between 1 and 1000 messages.');
         }
         QueueName::assert($queue);

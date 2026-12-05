@@ -488,7 +488,7 @@ final class InMemoryWorkflowStore implements WorkflowStore
             throw new \InvalidArgumentException('Workflow kind must be batch or chain.');
         }
         if (
-            $id === ''
+            preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $id) !== 1
             || strlen($id) > 26
             || $envelopes === []
             || count($envelopes) > 1_000

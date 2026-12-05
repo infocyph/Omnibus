@@ -980,3 +980,14 @@ test('failure-store decoding propagates host cancellation and retains bounded re
     expect($claim->failure->envelope?->message)->toEqual(new TestCommand('recover'))
         ->and($failures->releaseRetry($claim))->toBeTrue();
 });
+
+test('database workflow creation rejects malformed text identifiers before persistence', function (): void {
+    [$connection, , , , $serializer] = omnibusDatabaseQueue();
+    $store = new DBLayerWorkflowStore($connection, $serializer);
+    $messages = [new Envelope(new TestCommand('work'))];
+    expect(fn() => $store->createBatch("invalid\xFF", $messages, 'work'))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $store->createChain("invalid\0id", $messages, 'work'))->toThrow(InvalidArgumentException::class);
+
+    $store->createBatch('workflow-é', $messages, 'work');
+    expect($store->find('workflow-é')?->total)->toBe(1);
+});

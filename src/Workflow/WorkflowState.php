@@ -19,7 +19,7 @@ final readonly class WorkflowState
         public int $cancelled,
     ) {
         if (
-            $id === ''
+            preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $id) !== 1
             || strlen($id) > 26
             || !in_array($kind, ['batch', 'chain'], true)
             || $total < 1

@@ -6,18 +6,25 @@ namespace Infocyph\Omnibus\Tests\Unit;
 
 use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\ConsumerResult;
+use Infocyph\Omnibus\Envelope\BatchStamp;
+use Infocyph\Omnibus\Envelope\ChainStamp;
 use Infocyph\Omnibus\Envelope\Envelope;
 use Infocyph\Omnibus\Envelope\MessageIdStamp;
+use Infocyph\Omnibus\Envelope\RouteStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
 use Infocyph\Omnibus\Failure\FailureInput;
 use Infocyph\Omnibus\Integration\Broker\BrokerDelivery;
 use Infocyph\Omnibus\Internal\Time;
 use Infocyph\Omnibus\Routing\Route;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
+use Infocyph\Omnibus\Testing\RecordingSender;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Transport\QueueName;
 use Infocyph\Omnibus\Transport\Reservation;
 use Infocyph\Omnibus\Transport\ReservationReceipt;
+use Infocyph\Omnibus\Transport\TransportRegistry;
+use Infocyph\Omnibus\Workflow\InMemoryWorkflowStore;
+use Infocyph\Omnibus\Workflow\WorkflowItem;
 use Infocyph\Omnibus\Workflow\WorkflowState;
 use Infocyph\Omnibus\Workflow\WorkflowStatus;
 use InvalidArgumentException;
@@ -142,4 +149,29 @@ test('text identities reject malformed UTF-8 without changing opaque receipt byt
             RuntimeException::class,
             'reason',
         ))->toThrow(InvalidArgumentException::class);
+});
+
+test('workflow and transport text identities reject malformed UTF-8 and control bytes', function (string $invalid): void {
+    $envelope = new Envelope(new TestCommand('work'));
+    $store = new InMemoryWorkflowStore();
+    expect(fn() => new BatchStamp($invalid, 'item', 0))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new ChainStamp('workflow', $invalid, 0))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new WorkflowItem($invalid, 'item', 0, 'work', $envelope))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new WorkflowState($invalid, 'batch', WorkflowStatus::Pending, 1, 0, 0, 0))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn() => $store->createBatch($invalid, [$envelope], 'work'))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new Route($invalid))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new RouteStamp($invalid, 'work'))->toThrow(InvalidArgumentException::class)
+        ->and(fn() => new TransportRegistry([$invalid => new RecordingSender()]))->toThrow(InvalidArgumentException::class);
+})->with(["invalid-\xFF", "invalid\0name", "invalid\nname"]);
+
+test('valid multibyte workflow and transport identities remain usable', function (): void {
+    $id = 'workflow-é';
+    $name = 'transport-é';
+    $store = new InMemoryWorkflowStore();
+    $store->createChain($id, [new Envelope(new TestCommand('work'))], 'work');
+    $sender = new RecordingSender();
+    expect($store->find($id)?->id)->toBe($id)
+        ->and((new Route($name))->transport)->toBe($name)
+        ->and((new TransportRegistry([$name => $sender]))->get($name))->toBe($sender);
 });

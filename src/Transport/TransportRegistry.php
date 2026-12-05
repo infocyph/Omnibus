@@ -38,7 +38,7 @@ final readonly class TransportRegistry
             !is_string($name)
             || $name === ''
             || strlen($name) > 100
-            || preg_match('/[\x00-\x1F\x7F]/D', $name) === 1
+            || preg_match('/[\x00-\x1F\x7F]/u', $name) !== 0
             || (!$transport instanceof Sender && !$transport instanceof \Closure)
         ) {
             throw new \InvalidArgumentException(

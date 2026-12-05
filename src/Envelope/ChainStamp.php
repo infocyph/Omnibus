@@ -15,9 +15,9 @@ final readonly class ChainStamp implements Stamp
         public int $index,
     ) {
         if (
-            $workflowId === ''
+            preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $workflowId) !== 1
             || strlen($workflowId) > 26
-            || $itemId === ''
+            || preg_match('/\A[^\x00-\x1F\x7F]+\z/u', $itemId) !== 1
             || strlen($itemId) > 26
             || $index < 0
         ) {
