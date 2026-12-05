@@ -116,3 +116,19 @@ test('conflicting interface maps fail deterministically', function (): void {
     expect(fn() => $handlers->for($message))->toThrow(AmbiguousHandler::class)
         ->and(fn() => $routes->for($message))->toThrow(AmbiguousRoute::class);
 });
+
+test('dispatch appends generated stamps in order without mutating the original envelope', function (): void {
+    $sender = new RecordingSender();
+    $bus = new MessageBus(
+        new RouteMap([TestCommand::class => new Route('recording', 'work', 30)]),
+        new TransportRegistry(['recording' => $sender]),
+    );
+    $original = new Envelope(new TestCommand('delayed'));
+    $sent = $bus->dispatch($original);
+
+    expect($original->stamps())->toBe([])
+        ->and(array_map(static fn(object $stamp): string => $stamp::class, $sent->stamps()))
+        ->toBe([MessageIdStamp::class, RouteStamp::class, DelayStamp::class])
+        ->and($sent->last(DelayStamp::class)?->seconds)->toBe(30.0)
+        ->and($sender->count())->toBe(1);
+});

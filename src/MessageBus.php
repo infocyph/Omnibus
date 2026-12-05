@@ -66,16 +66,17 @@ final readonly class MessageBus
     private function dispatchBound(object $message): Envelope
     {
         $envelope = Envelope::wrap($message)->without(RouteStamp::class, HandledStamp::class);
+        $stamps = [];
         if ($envelope->last(MessageIdStamp::class) === null) {
-            $envelope = $envelope->with(new MessageIdStamp(ULID::generateMonotonic()));
+            $stamps[] = new MessageIdStamp(ULID::generateMonotonic());
         }
 
         $route = $this->routes->for($envelope->message);
-        $envelope = $envelope->with(new RouteStamp($route->transport, $route->queue));
+        $stamps[] = new RouteStamp($route->transport, $route->queue);
         if ($route->delaySeconds > 0.0 && $envelope->last(DelayStamp::class) === null) {
-            $envelope = $envelope->with(new DelayStamp($route->delaySeconds));
+            $stamps[] = new DelayStamp($route->delaySeconds);
         }
 
-        return $this->transports->get($route->transport)->send($envelope, $route->queue);
+        return $this->transports->get($route->transport)->send($envelope->with(...$stamps), $route->queue);
     }
 }
