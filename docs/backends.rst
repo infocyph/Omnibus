@@ -146,6 +146,15 @@ Omnibus propagates the exception without replaying the operation or substituting
 a different settlement. A caller must reconcile the native outcome and use
 stable identities and idempotent effects before retrying.
 
+RabbitMQ consumer acknowledgements are asynchronous. A successful protocol
+round trip can establish observable settlement without proving crash-durable
+deletion. A broker crash can restore a previously acknowledged delivery;
+consumers must retain stable message IDs and idempotent business effects.
+See `RabbitMQ broker semantics <https://www.rabbitmq.com/docs/semantics>`_.
+Publisher confirms and consumer acknowledgements establish different
+boundaries. The application-owned adapter must choose the native publication
+confirmation policy.
+
 Operational recovery
 --------------------
 

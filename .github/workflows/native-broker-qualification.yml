@@ -24,14 +24,18 @@ jobs:
     outputs:
       revision: ${{ steps.resolve.outputs.revision }}
     steps:
-      - name: Resolve current laboratory main
+      - name: Resolve laboratory revision
         id: resolve
         shell: bash
+        env:
+          # Temporary cross-PR dependency for Omnibus #21; remove after laboratory #3 merges.
+          LABORATORY_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 21 && 'refs/heads/fix/omnibus-native-broker-qualification' || 'refs/heads/main' }}
         run: |
           set -euo pipefail
-          result="$(git ls-remote --exit-code https://github.com/infocyph/infbyte-app-experiment.git refs/heads/main)"
+          result="$(git ls-remote --exit-code https://github.com/infocyph/infbyte-app-experiment.git "$LABORATORY_REF")"
           read -r revision branch <<< "$result"
-          [[ "$revision" =~ ^[0-9a-f]{40}$ && "$branch" == refs/heads/main ]]
+          [[ "$revision" =~ ^[0-9a-f]{40}$ && "$branch" == "$LABORATORY_REF" ]]
+          printf 'Laboratory ref: %s\nRevision: %s\n' "$branch" "$revision"
           printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
   native:
