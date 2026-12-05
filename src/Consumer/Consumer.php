@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Infocyph\Omnibus\Consumer;
 
 use Infocyph\Omnibus\Envelope\Envelope;
-use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
-use Infocyph\Omnibus\Failure\FailureInput;
 use Infocyph\Omnibus\Failure\FailureStore;
 use Infocyph\Omnibus\Handler\HandlerContext;
 use Infocyph\Omnibus\Handler\HandlerInvoker;
@@ -97,7 +95,7 @@ final readonly class Consumer
             $decodeFailure = $reservation->decodingFailure();
             if ($decodeFailure !== null) {
                 $this->failureStore()->add(FailedMessage::undecodable(
-                    FailureInput::id($reservation->messageId, $reservation->queue, $reservation->receipt),
+                    $reservation->messageId,
                     $reservation->queue,
                     $decodeFailure->payload,
                     $reservation->attempt,
@@ -179,12 +177,8 @@ final readonly class Consumer
             return true;
         }
 
-        $messageIdStamp = $envelope->last(MessageIdStamp::class);
-        $messageId = $messageIdStamp instanceof MessageIdStamp
-            ? $messageIdStamp->id
-            : FailureInput::id('', $reservation->queue, $reservation->receipt);
         $this->failureStore()->add(FailedMessage::decoded(
-            $messageId,
+            $reservation->messageId,
             $reservation->queue,
             $envelope,
             $reservation->attempt,

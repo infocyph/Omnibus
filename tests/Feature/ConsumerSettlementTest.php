@@ -7,6 +7,7 @@ namespace Infocyph\Omnibus\Tests\Feature;
 use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Failure\FailedMessage;
 use Infocyph\Omnibus\Failure\FailureRetryClaim;
 use Infocyph\Omnibus\Failure\FailureStore;
@@ -274,9 +275,8 @@ test('poison reservations prefer their stable message identity over unsafe provi
     'control character' => "unsafe\nreceipt",
 ]);
 
-test('decoded failures without a message stamp normalize unsafe provider receipts', function (): void {
+test('decoded failures without a message stamp retain stable reservation identity', function (string $receipt): void {
     $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
-    $receipt = "provider\nreceipt";
     $receiver = new class($receipt) implements Receiver {
         public function __construct(private readonly string $receipt) {}
 
@@ -323,6 +323,7 @@ test('decoded failures without a message stamp normalize unsafe provider receipt
         $clock,
     ))->run('provider');
 
-    expect($failures->all()[0]->id)
-        ->toBe('receipt-'.hash('sha256', "provider\0".$receipt));
-});
+    $failure = $failures->all()[0];
+    expect($failure->id)->toBe('transport-correlation')
+        ->and($failure->envelope?->last(MessageIdStamp::class)?->id)->toBe('transport-correlation');
+})->with(["provider\nreceipt", str_repeat('r', 2_000)]);

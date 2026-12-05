@@ -130,7 +130,12 @@ delays, prefetch/batches, and depth.
 * exact versus approximate depth;
 * maximum receive batch.
 
-Omnibus rejects unsupported requests and provider over-delivery. AMQP delayed
+Omnibus rejects unsupported requests and provider over-delivery. A broker
+adapter must supply the stable logical message ID used at publication (not a
+transient receipt or unrelated provider-generated ID). The reservation fills a
+missing message-ID stamp from that identity; conflicting payload IDs become
+poison reservations rather than being executed. Terminal failure records use
+the stable reservation identity, and receipts are limited to 4096 bytes. AMQP delayed
 delivery may require broker topology or a plugin. SQS FIFO deduplication,
 credentials, SDK retries, and client lifecycle remain adapter concerns.
 

@@ -6,12 +6,14 @@ namespace Infocyph\Omnibus\Tests\Unit;
 
 use Infocyph\Omnibus\Envelope\DelayStamp;
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Integration\AMQP\AmqpTransport;
 use Infocyph\Omnibus\Integration\Broker\BrokerBackend;
 use Infocyph\Omnibus\Integration\Broker\BrokerCapabilities;
 use Infocyph\Omnibus\Integration\Broker\BrokerDelivery;
 use Infocyph\Omnibus\Integration\Broker\BrokerTransport;
 use Infocyph\Omnibus\Integration\Broker\UnsupportedBrokerCapability;
+use Infocyph\Omnibus\Integration\SQS\SqsTransport;
 use Infocyph\Omnibus\Tests\Fixtures\RecordingBrokerBackend;
 use Infocyph\Omnibus\Tests\Fixtures\TestCommand;
 use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
@@ -70,3 +72,32 @@ test('broker transport rejects provider over-delivery and invalid yielded values
     'over delivery' => new BrokerDelivery('receipt', 'message-id', '{}', 1),
     'wrong value type' => 'not-a-delivery',
 ]);
+
+test('broker delivery identity is authoritative and conflicting payloads become poison', function (string $provider): void {
+    $backend = new RecordingBrokerBackend(new BrokerCapabilities(true, true, false, 10));
+    $serializer = TestSerializer::make();
+    $transport = $provider === 'amqp'
+        ? new AmqpTransport($backend, $serializer)
+        : new SqsTransport($backend, $serializer);
+    $backend->deliveries = [
+        new BrokerDelivery('missing', 'stable-1', $serializer->encode(new Envelope(new TestCommand('missing'))), 2),
+        new BrokerDelivery('matching', 'stable-2', $serializer->encode(new Envelope(new TestCommand('matching'), [new MessageIdStamp('stable-2')])), 3),
+        new BrokerDelivery('conflict', 'stable-3', $serializer->encode(new Envelope(new TestCommand('conflict'), [new MessageIdStamp('other')])), 4),
+    ];
+
+    $reservations = [...$transport->receive('work', 3)];
+    expect($reservations)->toHaveCount(3)
+        ->and($reservations[0]->envelope()->last(MessageIdStamp::class)?->id)->toBe('stable-1')
+        ->and($reservations[1]->envelope()->last(MessageIdStamp::class)?->id)->toBe('stable-2')
+        ->and($reservations[2]->messageId)->toBe('stable-3')
+        ->and($reservations[2]->decodingFailure()?->failureClass)->toBe(InvalidArgumentException::class)
+        ->and($reservations[2]->attempt)->toBe(4);
+    $transport->reject($reservations[2]);
+    expect($backend->settled)->toBe(['reject:work:conflict']);
+})->with(['amqp', 'sqs']);
+
+test('broker delivery enforces the reservation receipt bound', function (): void {
+    expect(new BrokerDelivery(str_repeat('r', 4_096), 'id', '{}', 1))->toBeInstanceOf(BrokerDelivery::class)
+        ->and(fn() => new BrokerDelivery(str_repeat('r', 4_097), 'id', '{}', 1))
+        ->toThrow(InvalidArgumentException::class);
+});

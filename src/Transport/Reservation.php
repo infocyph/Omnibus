@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infocyph\Omnibus\Transport;
 
 use Infocyph\Omnibus\Envelope\Envelope;
+use Infocyph\Omnibus\Envelope\MessageIdStamp;
 use Infocyph\Omnibus\Serialization\DecodeFailure;
 
 final readonly class Reservation
@@ -44,6 +45,14 @@ final readonly class Reservation
         int $attempt,
         string $messageId,
     ): self {
+        $stamp = $envelope->last(MessageIdStamp::class);
+        if ($stamp instanceof MessageIdStamp && $stamp->id !== $messageId) {
+            throw new \InvalidArgumentException('Payload message identity differs from the reservation identity.');
+        }
+        if ($stamp === null) {
+            $envelope = $envelope->with(new MessageIdStamp($messageId));
+        }
+
         return new self($receipt, $queue, $attempt, $messageId, $envelope, null);
     }
 
