@@ -56,9 +56,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
         $this->assertProcessSupport();
         $this->shutdownGraceSeconds = $shutdownGraceSeconds;
-        $this->registerSignals();
+        $failure = null;
 
         try {
+            $this->registerSignals();
             try {
                 $this->supervise(
                     $workerFactory,
@@ -68,16 +69,25 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
                     $lifecycle,
                     $lifecycleIntervalSeconds,
                 );
-            } catch (\Throwable $failure) {
+            } catch (\Throwable $error) {
+                $failure = $error;
                 $this->requestStop();
                 $this->drainChildren();
-
-                throw $failure;
             }
+        } catch (\Throwable $error) {
+            $failure ??= $error;
         } finally {
-            $this->restoreSignals();
+            try {
+                $this->restoreSignals();
+            } catch (\Throwable $error) {
+                $failure ??= $error;
+            }
             $this->shutdownGraceSeconds = null;
             $this->pendingRestarts = [];
+        }
+
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 
@@ -144,10 +154,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     private function beginShutdown(): void
     {
         $this->pendingRestarts = [];
-        if ($this->children === [] || $this->shutdownGraceSeconds === null) {
+        if ($this->children === [] || $this->shutdownGraceSeconds === null || $this->shutdownDeadline !== null) {
             return;
         }
-        $this->shutdownDeadline ??= self::monotonicSeconds() + $this->shutdownGraceSeconds;
+        $this->shutdownDeadline = self::monotonicSeconds() + $this->shutdownGraceSeconds;
 
         $this->signalChildren(SIGTERM);
     }
@@ -211,17 +221,18 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
+    /** @throws \RuntimeException When owned children cannot be reaped within the force-cleanup bound. */
     private function escalateShutdownIfNeeded(): void
     {
-        if (
-            $this->killEscalated
-            || $this->shutdownDeadline === null
-            || self::monotonicSeconds() < $this->shutdownDeadline
-        ) {
+        if ($this->shutdownDeadline === null || self::monotonicSeconds() < $this->shutdownDeadline) {
             return;
+        }
+        if ($this->killEscalated) {
+            throw new \RuntimeException('WorkerPool force-cleanup deadline expired with unreaped children.');
         }
 
         $this->killEscalated = true;
+        $this->shutdownDeadline = self::monotonicSeconds() + 1.0;
         $this->signalChildren(SIGKILL);
     }
 
@@ -289,8 +300,11 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
         $this->previousAsyncSignals = pcntl_async_signals();
         pcntl_async_signals(true);
-        pcntl_signal(SIGTERM, $this->stopFromSignal(...), false);
-        pcntl_signal(SIGINT, $this->stopFromSignal(...), false);
+        if (!pcntl_signal(SIGTERM, $this->stopFromSignal(...), false)
+            || !pcntl_signal(SIGINT, $this->stopFromSignal(...), false)
+        ) {
+            throw new \RuntimeException('Unable to install WorkerPool signal handlers.');
+        }
     }
 
     /**
@@ -403,8 +417,23 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
         try {
             $this->resetSignalsForChild();
+            $worker = null;
+            $stopping = false;
+            $stop = static function () use (&$worker, &$stopping): void {
+                $stopping = true;
+                $worker?->requestStop();
+            };
+            if (!pcntl_signal(SIGTERM, $stop) || !pcntl_signal(SIGINT, $stop)) {
+                throw new \RuntimeException('Unable to install worker child signal handlers.');
+            }
+            pcntl_async_signals(true);
             $worker = $workerFactory($slot);
+            if ($stopping) {
+                $worker->requestStop();
+            }
             $worker->run();
+            // Terminate without invoking shutdown callbacks inherited from the parent.
+            pcntl_signal(SIGTERM, SIG_DFL);
             $this->terminateChild(SIGTERM);
         } catch (\Throwable) {
             $this->terminateChild(SIGKILL);
@@ -485,7 +514,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         float $lifecycleIntervalSeconds,
         float &$nextLifecycleAt,
     ): ?string {
-        $this->serviceLifecycle($lifecycle, $lifecycleIntervalSeconds, $nextLifecycleAt);
+        if (!$this->stopRequested) {
+            $this->serviceLifecycle($lifecycle, $lifecycleIntervalSeconds, $nextLifecycleAt);
+        }
         if ($this->stopRequested) {
             $this->drainChildren();
 
