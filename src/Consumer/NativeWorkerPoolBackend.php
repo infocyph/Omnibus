@@ -56,6 +56,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
         try {
             $signals->install($this->stopFromSignal(...));
+
             try {
                 $this->supervise(
                     $workerFactory,
