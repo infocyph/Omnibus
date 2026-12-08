@@ -48,6 +48,9 @@ final class NativeWorkerLifecycle implements WorkerLifecycle
         if (!pcntl_sigprocmask(SIG_UNBLOCK, [SIGTERM, SIGINT])) {
             throw new \RuntimeException('Unable to unblock Omnibus worker child signals.');
         }
+        if (!pcntl_signal_dispatch()) {
+            throw new \RuntimeException('Unable to dispatch pending Omnibus worker child signals.');
+        }
     }
 
     /** @throws \RuntimeException When child termination signal setup fails. */

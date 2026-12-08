@@ -25,11 +25,11 @@ jobs:
           path: candidate
       - uses: actions/checkout@v7
         with:
-          ref: '3.0.2'
+          ref: '4.0'
           path: baseline
       - uses: actions/checkout@v7
         with:
-          ref: '3.0.2'
+          ref: '4.0'
           path: dependency-only
       - uses: shivammathur/setup-php@v2
         with:
@@ -47,13 +47,12 @@ jobs:
             cp candidate/benchmarks/host-process-monitor.php "$target/benchmarks/host-process-monitor.php"
           done
           php -r '
-            $p="dependency-only/composer.json";
-            $c=json_decode(file_get_contents($p),true,flags:JSON_THROW_ON_ERROR);
-            $c["require"]["infocyph/uid"]="^6.0.2";
-            $c["require-dev"]["infocyph/cachelayer"]="^4.2";
-            $c["require-dev"]["infocyph/dblayer"]="^6.2";
-            $c["require-dev"]["infocyph/runwire"]="^4.1.1";
-            file_put_contents($p,json_encode($c,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
+            foreach (["baseline" => "4.0.1", "dependency-only" => "^4.1.1"] as $variant => $runwire) {
+                $path = "$variant/composer.json";
+                $composer = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+                $composer["require-dev"]["infocyph/runwire"] = $runwire;
+                file_put_contents($path, json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+            }
           '
       - name: Lock all variants and capture hashes
         run: |

@@ -115,6 +115,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
             'pcntl_fork',
             'pcntl_get_last_error',
             'pcntl_signal',
+            'pcntl_signal_dispatch',
             'pcntl_signal_get_handler',
             'pcntl_sigprocmask',
             'pcntl_waitpid',
@@ -133,7 +134,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         foreach ([
             'PCNTL_ECHILD',
             'PCNTL_EINTR',
+            'SIG_BLOCK',
             'SIG_DFL',
+            'SIG_SETMASK',
             'SIG_UNBLOCK',
             'SIGINT',
             'SIGKILL',
@@ -231,6 +234,35 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         $this->killEscalated = true;
         $this->shutdownDeadline = self::monotonicSeconds() + 1.0;
         $this->signalChildren(SIGKILL);
+    }
+
+    /** @throws \RuntimeException When forking or changing the signal mask fails. */
+    private function forkWorker(int $slot): int
+    {
+        $previousMask = [];
+        // A new child must install its own handlers before receiving pool stop signals.
+        if (!pcntl_sigprocmask(SIG_BLOCK, [SIGTERM, SIGINT], $previousMask)) {
+            throw new \RuntimeException('Unable to block worker stop signals before forking.');
+        }
+        /** @phpstan-var list<int> $previousMask */
+
+        $pid = -1;
+
+        try {
+            $pid = pcntl_fork();
+            if ($pid === -1) {
+                throw new \RuntimeException('Unable to fork Omnibus worker process.');
+            }
+            if ($pid > 0) {
+                $this->children[$pid] = $slot;
+            }
+        } finally {
+            if ($pid !== 0 && !pcntl_sigprocmask(SIG_SETMASK, $previousMask)) {
+                throw new \RuntimeException('Unable to restore the worker pool parent signal mask.');
+            }
+        }
+
+        return $pid;
     }
 
     /**
@@ -362,12 +394,8 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
      */
     private function spawn(int $slot, \Closure $workerFactory): void
     {
-        $pid = pcntl_fork();
-        if ($pid === -1) {
-            throw new \RuntimeException('Unable to fork Omnibus worker process.');
-        }
+        $pid = $this->forkWorker($slot);
         if ($pid > 0) {
-            $this->children[$pid] = $slot;
             if ($this->stopRequested) {
                 posix_kill($pid, SIGTERM);
             }
@@ -378,7 +406,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         try {
             $lifecycle = new NativeWorkerLifecycle();
             $lifecycle->prepareChild();
-            $workerFactory($slot)->runManaged($lifecycle);
+            if (!$lifecycle->stopRequested()) {
+                $workerFactory($slot)->runManaged($lifecycle);
+            }
             $lifecycle->prepareCleanExit();
             $this->terminateChild(SIGTERM);
         } catch (\Throwable) {

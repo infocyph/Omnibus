@@ -162,16 +162,16 @@ jobs:
           test -n "$manifest"
           cp -a "$(dirname "$manifest")"/. "$RUNNER_TEMP/package/"
           test -f "$RUNNER_TEMP/package/src/MessageBus.php"
-          for forbidden in tests docs benchmarks examples .aws .github vendor composer.lock; do
+          for forbidden in tests docs benchmarks examples qa .aws .github vendor composer.lock; do
             test ! -e "$RUNNER_TEMP/package/$forbidden"
           done
           cat > "$RUNNER_TEMP/consumer/composer.json" <<'JSON'
           {
             "name": "omnibus/isolated-consumer",
             "license": "proprietary",
-            "require": {"infocyph/omnibus": "^4.0"},
+            "require": {"infocyph/omnibus": "^4.1"},
             "repositories": [{"type": "path", "url": "../package",
-              "options": {"symlink": false, "versions": {"infocyph/omnibus": "4.0.0"}}}],
+              "options": {"symlink": false, "versions": {"infocyph/omnibus": "4.1.0"}}}],
             "minimum-stability": "stable"
           }
           JSON
@@ -212,11 +212,11 @@ jobs:
           printf '%s\n' "$response"
           docker logs omnibus-consumer-fpm
           test "$success" -eq 1
-      - name: Install selected optional adapters without dev packages
+      - name: Verify packaged host integration at the Runwire 4.0.1 floor
         run: |
           cd "$RUNNER_TEMP/consumer"
           composer require --update-no-dev --no-interaction --prefer-dist --no-progress \
-            "infocyph/dblayer:^6.2" "infocyph/cachelayer:^4.2" "infocyph/runwire:^4.0.1"
+            "infocyph/dblayer:^6.2" "infocyph/cachelayer:^4.2" "infocyph/runwire:4.0.1"
           composer check-platform-reqs
           cp "$GITHUB_WORKSPACE/examples/runwire-forwarding.php" examples/runwire-forwarding.php
           php examples/runwire-forwarding.php

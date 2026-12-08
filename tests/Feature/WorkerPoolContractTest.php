@@ -6,6 +6,7 @@ namespace Infocyph\Omnibus\Tests\Feature;
 
 use DateTimeImmutable;
 use Infocyph\Omnibus\Consumer\Consumer;
+use Infocyph\Omnibus\Consumer\NativeWorkerLifecycle;
 use Infocyph\Omnibus\Consumer\NativeWorkerPoolBackend;
 use Infocyph\Omnibus\Consumer\RunwireWorkerPoolBackend;
 use Infocyph\Omnibus\Consumer\Worker;
@@ -331,6 +332,52 @@ test('native worker pool reaps concurrent owned crashes without touching foreign
     expect(fn() => $pool->run())
         ->toThrow(RuntimeException::class, 'exhausted its restart budget');
     omnibusAssertNoWorkerChildren();
+});
+
+test('native fork defers a pending stop until the child owns its signal handlers', function (): void {
+    $backend = new NativeWorkerPoolBackend();
+    $fork = new ReflectionMethod($backend, 'forkWorker');
+    $parentSignals = new NativeWorkerLifecycle();
+    $previousMask = [];
+    if (!pcntl_sigprocmask(SIG_UNBLOCK, [SIGTERM, SIGINT], $previousMask)) {
+        throw new RuntimeException('Unable to capture the original signal mask.');
+    }
+    /** @phpstan-var list<int> $previousMask */
+
+    try {
+        $parentSignals->install(static function (): void {});
+        $pid = $fork->invoke($backend, 0);
+        if (!is_int($pid)) {
+            throw new RuntimeException('Unable to resolve the fork fixture PID.');
+        }
+        if ($pid === 0) {
+            $lifecycle = new NativeWorkerLifecycle();
+            $self = getmypid();
+            pcntl_async_signals(true);
+            if (is_int($self) && posix_kill($self, SIGTERM)) {
+                $lifecycle->prepareChild();
+                $lifecycle->prepareCleanExit();
+                posix_kill($self, $lifecycle->stopRequested() ? SIGTERM : SIGKILL);
+            }
+
+            throw new RuntimeException('Signal did not terminate the fork fixture.');
+        }
+
+        $mask = [];
+        $restored = pcntl_sigprocmask(SIG_UNBLOCK, [SIGTERM, SIGINT], $mask);
+        $status = 0;
+        $waited = pcntl_waitpid($pid, $status);
+        $status = \Infocyph\Omnibus\Tests\Fixtures\IntegrationEnvironment::waitStatus($status);
+        expect($restored)->toBeTrue()
+            ->and($mask)->not->toContain(SIGTERM)
+            ->and($mask)->not->toContain(SIGINT)
+            ->and($waited)->toBe($pid)
+            ->and(pcntl_wifsignaled($status))->toBeTrue()
+            ->and(pcntl_wtermsig($status))->toBe(SIGTERM);
+    } finally {
+        pcntl_sigprocmask(SIG_SETMASK, $previousMask);
+        $parentSignals->restore();
+    }
 });
 
 
