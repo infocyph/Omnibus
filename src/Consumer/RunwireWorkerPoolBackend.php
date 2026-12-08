@@ -8,9 +8,11 @@ use Infocyph\Runwire\Exception\SupervisorException;
 use Infocyph\Runwire\Loop\SelectLoop;
 use Infocyph\Runwire\Supervisor\Enum\RestartBackoffMode;
 use Infocyph\Runwire\Supervisor\Enum\RestartBudgetMode;
+use Infocyph\Runwire\Supervisor\Enum\SupervisorEventType;
 use Infocyph\Runwire\Supervisor\Enum\WorkerExitReason;
 use Infocyph\Runwire\Supervisor\RestartPolicy;
 use Infocyph\Runwire\Supervisor\Supervisor;
+use Infocyph\Runwire\Supervisor\SupervisorEvent;
 use Infocyph\Runwire\Supervisor\WorkerContext;
 use Infocyph\Runwire\Supervisor\WorkerGroup;
 use Infocyph\Runwire\Supervisor\WorkerRecyclePolicy;
@@ -53,7 +55,7 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         }
 
         $this->assertRunwireAvailable();
-        if ($this->lifecycleRequestsStop($lifecycle)) {
+        if ($this->lifecycleRequestsStop($lifecycle) || $this->stopRequested) {
             return;
         }
 
@@ -66,18 +68,35 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
             $restartBackoffSeconds,
             $shutdownGraceSeconds,
         );
-        $this->supervisor = $supervisor;
         $lifecycleFailure = null;
-        $timer = $this->registerLifecycleTimer(
-            $loop,
-            $supervisor,
-            $lifecycle,
-            $lifecycleIntervalSeconds,
-            $lifecycleFailure,
-        );
+        $timer = null;
+        $this->supervisor = $supervisor;
 
-        $supervisorFailure = $this->runSupervisor($loop, $supervisor, $timer);
-        $this->throwFailure($lifecycleFailure, $supervisorFailure);
+        try {
+            $timer = $this->registerLifecycleTimer(
+                $loop,
+                $supervisor,
+                $lifecycle,
+                $lifecycleIntervalSeconds,
+                $lifecycleFailure,
+            );
+            $supervisor->run();
+        } catch (\Throwable $failure) {
+            if ($lifecycleFailure !== null) {
+                throw $lifecycleFailure;
+            }
+
+            $this->throwFailure($failure);
+        } finally {
+            if ($timer !== null) {
+                $loop->cancel($timer);
+            }
+            $this->supervisor = null;
+        }
+
+        if ($lifecycleFailure !== null) {
+            throw $lifecycleFailure;
+        }
     }
 
     /**
@@ -185,12 +204,11 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
             return null;
         }
 
-        return $loop->repeat(
+        $timer = $loop->repeat(
             $lifecycleIntervalSeconds,
             function () use ($lifecycle, $supervisor, &$lifecycleFailure): void {
                 try {
-                    $lifecycle->heartbeat();
-                    if ($lifecycle->stopRequested()) {
+                    if ($this->stopRequested || $this->lifecycleRequestsStop($lifecycle)) {
                         $this->requestStop();
                     }
                 } catch (\Throwable $failure) {
@@ -199,41 +217,23 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
                 }
             },
         );
-    }
-
-    /**
-     * @throws \LogicException When runtime ownership or lifecycle state is inconsistent.
-     * @throws \Infocyph\Runwire\Exception\ListenerException When a supervisor listener fails.
-     */
-    private function runSupervisor(SelectLoop $loop, Supervisor $supervisor, ?int $timer): ?SupervisorException
-    {
-        $failure = null;
-
-        try {
-            $supervisor->run();
-        } catch (SupervisorException $error) {
-            $failure = $error;
-        } finally {
-            if ($timer !== null) {
+        $supervisor->onEvent(static function (SupervisorEvent $event) use ($loop, $timer): void {
+            if ($event->type === SupervisorEventType::SUPERVISOR_STOPPING) {
                 $loop->cancel($timer);
             }
-            $this->supervisor = null;
-        }
+        });
 
-        return $failure;
+        return $timer;
     }
 
     /**
      * @throws \RuntimeException When process support or worker supervision fails.
      * @throws \Throwable Propagated from a caller callback or host lifecycle operation.
      */
-    private function throwFailure(?\Throwable $lifecycleFailure, ?SupervisorException $supervisorFailure): void
+    private function throwFailure(\Throwable $supervisorFailure): never
     {
-        if ($lifecycleFailure !== null) {
-            throw $lifecycleFailure;
-        }
-        if ($supervisorFailure === null) {
-            return;
+        if (!$supervisorFailure instanceof SupervisorException) {
+            throw $supervisorFailure;
         }
         if ($supervisorFailure->reason === WorkerExitReason::RESTART_BUDGET_EXHAUSTED) {
             throw new \RuntimeException(
