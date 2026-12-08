@@ -3,6 +3,7 @@ benchmarks export-ignore
 docs export-ignore
 examples export-ignore
 graphify-out export-ignore
+qa export-ignore
 tests export-ignore
 
 .editorconfig export-ignore

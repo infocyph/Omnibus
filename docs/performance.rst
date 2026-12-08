@@ -173,8 +173,8 @@ microbenchmark improvement.
 Release performance comparison
 ------------------------------
 
-The matched workflow compares the released 3.0.2 baseline, the same
-source with the new dependency floors, and unbound, host-context-only and
+The matched workflow compares the released 4.0 baseline with Runwire 4.0.1,
+the same source with the current dependency floors, and unbound, host-context-only and
 Runwire-bound candidate variants. Artifacts use version-independent
 ``baseline``, ``dependency-only`` and ``candidate-*`` labels and retain source
 revisions and dependency-lock hashes. The workflow runs on current pull

@@ -117,7 +117,9 @@ path requires booting the other. Ordinary FPM/request and non-pool CLI paths do
 not require Runwire or process extensions and do not construct a pool backend.
 Signal handling is opt-in through ``WorkerOptions(handleSignals: true)`` and
 requires PCNTL. The standalone native ``WorkerPool`` requires PCNTL/POSIX;
-Runwire 4.x is an explicitly selected alternative pool backend.
+Runwire 4.x from 4.1.1 is an explicitly selected alternative pool backend.
+Both standalone supervisors own process-wide signal handlers while running;
+ordinary host-context integration does not start a standalone supervisor.
 Passing a host context does not select a pool backend or start a supervisor.
 
 Provider integrations

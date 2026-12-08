@@ -32,7 +32,7 @@
         "infocyph/cachelayer": "^4.2",
         "infocyph/dblayer": "^6.2",
         "infocyph/phpforge": "dev-main@dev",
-        "infocyph/runwire": "^4.0.1"
+        "infocyph/runwire": "^4.1.1"
     },
     "suggest": {
         "ext-filter": "Required for DBLayer and Redis transport numeric backend validation.",
@@ -45,7 +45,7 @@
         "aws/aws-sdk-php": "One option for implementing the native SQS backend boundary.",
         "infocyph/cachelayer": "Enables Omnibus CacheLayer coordination integrations; supported with CacheLayer 4.2+ (4.x).",
         "infocyph/dblayer": "Enables DB queue, workflow, failure-store, and after-commit integrations; supported with DBLayer 6.2+ (6.x).",
-        "infocyph/runwire": "Enables the optional standalone WorkerPool backend and host-context integration; supported with Runwire 4.x.",
+        "infocyph/runwire": "Enables optional host-context integration and standalone WorkerPool supervision; the WorkerPool backend requires Runwire 4.1.1+ (4.x).",
         "php-amqplib/php-amqplib": "One option for implementing the native AMQP backend boundary."
     },
     "minimum-stability": "stable",
@@ -70,6 +70,7 @@
             "/docs",
             "/examples",
             "/graphify-out",
+            "/qa",
             "/tests",
             "/vendor",
             "/.editorconfig",

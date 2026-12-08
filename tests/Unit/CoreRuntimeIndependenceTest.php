@@ -40,7 +40,7 @@ test('core and FPM-compatible paths keep optional integrations and process exten
         ->and($composer['require']['infocyph/uid'] ?? null)->toBe('^6.0.2');
     expect($composer['require-dev']['infocyph/cachelayer'] ?? null)->toBe('^4.2')
         ->and($composer['require-dev']['infocyph/dblayer'] ?? null)->toBe('^6.2')
-        ->and($composer['require-dev']['infocyph/runwire'] ?? null)->toBe('^4.0.1')
+        ->and($composer['require-dev']['infocyph/runwire'] ?? null)->toBe('^4.1.1')
         ->and($composer['suggest'])->toHaveKeys(['ext-pcntl', 'ext-posix']);
     expect((new WorkerOptions())->handleSignals)->toBeFalse();
 

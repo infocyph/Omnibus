@@ -16,11 +16,6 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     /** @var array<int,float> */
     private array $pendingRestarts = [];
 
-    private ?bool $previousAsyncSignals = null;
-
-    /** @var array<int,callable|int> */
-    private array $previousSignalHandlers = [];
-
     private ?float $shutdownDeadline = null;
 
     private ?float $shutdownGraceSeconds = null;
@@ -56,9 +51,12 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
 
         $this->assertProcessSupport();
         $this->shutdownGraceSeconds = $shutdownGraceSeconds;
-        $this->registerSignals();
+        $failure = null;
+        $signals = new NativeWorkerLifecycle();
 
         try {
+            $signals->install($this->stopFromSignal(...));
+
             try {
                 $this->supervise(
                     $workerFactory,
@@ -68,16 +66,25 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
                     $lifecycle,
                     $lifecycleIntervalSeconds,
                 );
-            } catch (\Throwable $failure) {
+            } catch (\Throwable $error) {
+                $failure = $error;
                 $this->requestStop();
                 $this->drainChildren();
-
-                throw $failure;
             }
+        } catch (\Throwable $error) {
+            $failure ??= $error;
         } finally {
-            $this->restoreSignals();
+            try {
+                $signals->restore();
+            } catch (\Throwable $error) {
+                $failure ??= $error;
+            }
             $this->shutdownGraceSeconds = null;
             $this->pendingRestarts = [];
+        }
+
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 
@@ -108,6 +115,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
             'pcntl_fork',
             'pcntl_get_last_error',
             'pcntl_signal',
+            'pcntl_signal_dispatch',
             'pcntl_signal_get_handler',
             'pcntl_sigprocmask',
             'pcntl_waitpid',
@@ -126,7 +134,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         foreach ([
             'PCNTL_ECHILD',
             'PCNTL_EINTR',
+            'SIG_BLOCK',
             'SIG_DFL',
+            'SIG_SETMASK',
             'SIG_UNBLOCK',
             'SIGINT',
             'SIGKILL',
@@ -144,10 +154,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     private function beginShutdown(): void
     {
         $this->pendingRestarts = [];
-        if ($this->children === [] || $this->shutdownGraceSeconds === null) {
+        if ($this->children === [] || $this->shutdownGraceSeconds === null || $this->shutdownDeadline !== null) {
             return;
         }
-        $this->shutdownDeadline ??= self::monotonicSeconds() + $this->shutdownGraceSeconds;
+        $this->shutdownDeadline = self::monotonicSeconds() + $this->shutdownGraceSeconds;
 
         $this->signalChildren(SIGTERM);
     }
@@ -211,18 +221,48 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
+    /** @throws \RuntimeException When owned children cannot be reaped within the force-cleanup bound. */
     private function escalateShutdownIfNeeded(): void
     {
-        if (
-            $this->killEscalated
-            || $this->shutdownDeadline === null
-            || self::monotonicSeconds() < $this->shutdownDeadline
-        ) {
+        if ($this->shutdownDeadline === null || self::monotonicSeconds() < $this->shutdownDeadline) {
             return;
+        }
+        if ($this->killEscalated) {
+            throw new \RuntimeException('WorkerPool force-cleanup deadline expired with unreaped children.');
         }
 
         $this->killEscalated = true;
+        $this->shutdownDeadline = self::monotonicSeconds() + 1.0;
         $this->signalChildren(SIGKILL);
+    }
+
+    /** @throws \RuntimeException When forking or changing the signal mask fails. */
+    private function forkWorker(int $slot): int
+    {
+        $previousMask = [];
+        // A new child must install its own handlers before receiving pool stop signals.
+        if (!pcntl_sigprocmask(SIG_BLOCK, [SIGTERM, SIGINT], $previousMask)) {
+            throw new \RuntimeException('Unable to block worker stop signals before forking.');
+        }
+        /** @phpstan-var list<int> $previousMask */
+
+        $pid = -1;
+
+        try {
+            $pid = pcntl_fork();
+            if ($pid === -1) {
+                throw new \RuntimeException('Unable to fork Omnibus worker process.');
+            }
+            if ($pid > 0) {
+                $this->children[$pid] = $slot;
+            }
+        } finally {
+            if ($pid !== 0 && !pcntl_sigprocmask(SIG_SETMASK, $previousMask)) {
+                throw new \RuntimeException('Unable to restore the worker pool parent signal mask.');
+            }
+        }
+
+        return $pid;
     }
 
     /**
@@ -276,36 +316,6 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return true;
     }
 
-    /** @throws \RuntimeException When a previous signal handler is invalid. */
-    private function registerSignals(): void
-    {
-        foreach ([SIGTERM, SIGINT] as $signal) {
-            $handler = pcntl_signal_get_handler($signal);
-            $this->previousSignalHandlers[$signal] = is_callable($handler) ? $handler : match ($handler) {
-                SIG_DFL => SIG_DFL,
-                SIG_IGN => SIG_IGN,
-                default => throw new \RuntimeException('Unable to restore an invalid previous signal handler.'),
-            };
-        }
-        $this->previousAsyncSignals = pcntl_async_signals();
-        pcntl_async_signals(true);
-        pcntl_signal(SIGTERM, $this->stopFromSignal(...), false);
-        pcntl_signal(SIGINT, $this->stopFromSignal(...), false);
-    }
-
-    /**
-     * @throws \RuntimeException When process support or worker supervision fails.
-     */
-    private function resetSignalsForChild(): void
-    {
-        pcntl_signal(SIGTERM, SIG_DFL);
-        pcntl_signal(SIGINT, SIG_DFL);
-        pcntl_async_signals(false);
-        if (!pcntl_sigprocmask(SIG_UNBLOCK, [SIGTERM, SIGINT])) {
-            throw new \RuntimeException('Unable to unblock Omnibus worker child signals.');
-        }
-    }
-
     /** @param array<int,int> $restarts */
     private function restartCrashedWorker(
         int $slot,
@@ -341,19 +351,6 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
-    private function restoreSignals(): void
-    {
-        foreach ($this->previousSignalHandlers as $signal => $handler) {
-            pcntl_signal($signal, $handler);
-        }
-        $this->previousSignalHandlers = [];
-
-        if ($this->previousAsyncSignals !== null) {
-            pcntl_async_signals($this->previousAsyncSignals);
-            $this->previousAsyncSignals = null;
-        }
-    }
-
     private function serviceLifecycle(
         ?WorkerLifecycle $lifecycle,
         float $intervalSeconds,
@@ -378,7 +375,16 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     private function signalChildren(int $signal): void
     {
         foreach (array_keys($this->children) as $pid) {
-            posix_kill($pid, $signal);
+            $status = 0;
+            $waited = pcntl_waitpid($pid, $status, WNOHANG);
+            if ($waited === $pid || ($waited === -1 && pcntl_get_last_error() === PCNTL_ECHILD)) {
+                unset($this->children[$pid]);
+
+                continue;
+            }
+            if ($waited === 0) {
+                posix_kill($pid, $signal);
+            }
         }
     }
 
@@ -388,12 +394,8 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
      */
     private function spawn(int $slot, \Closure $workerFactory): void
     {
-        $pid = pcntl_fork();
-        if ($pid === -1) {
-            throw new \RuntimeException('Unable to fork Omnibus worker process.');
-        }
+        $pid = $this->forkWorker($slot);
         if ($pid > 0) {
-            $this->children[$pid] = $slot;
             if ($this->stopRequested) {
                 posix_kill($pid, SIGTERM);
             }
@@ -402,9 +404,12 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
 
         try {
-            $this->resetSignalsForChild();
-            $worker = $workerFactory($slot);
-            $worker->run();
+            $lifecycle = new NativeWorkerLifecycle();
+            $lifecycle->prepareChild();
+            if (!$lifecycle->stopRequested()) {
+                $workerFactory($slot)->runManaged($lifecycle);
+            }
+            $lifecycle->prepareCleanExit();
             $this->terminateChild(SIGTERM);
         } catch (\Throwable) {
             $this->terminateChild(SIGKILL);
@@ -485,7 +490,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         float $lifecycleIntervalSeconds,
         float &$nextLifecycleAt,
     ): ?string {
-        $this->serviceLifecycle($lifecycle, $lifecycleIntervalSeconds, $nextLifecycleAt);
+        if (!$this->stopRequested) {
+            $this->serviceLifecycle($lifecycle, $lifecycleIntervalSeconds, $nextLifecycleAt);
+        }
         if ($this->stopRequested) {
             $this->drainChildren();
 

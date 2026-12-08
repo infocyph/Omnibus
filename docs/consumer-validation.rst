@@ -35,8 +35,13 @@ and installs it in a separate Composer project without development dependencies,
 using the
 project's own optimized (not authoritative) autoloader. The standalone probe
 is then run against **that consumer autoloader**, followed by installation of
-selected optional DBLayer 6, CacheLayer 4 and Runwire 4.0.1 integrations.
-Development-only paths must not occur in the release archive.
+selected optional DBLayer 6, CacheLayer 4 and Runwire 4.x integrations.
+The packaged host-context forwarding probe pins Runwire 4.0.1 to exercise the
+minimum supported host API.
+The explicitly selected standalone Runwire worker-pool backend requires
+Runwire 4.1.1 or later within the 4.x series and is exercised in the
+stable/lowest dependency QA matrix. Development-only paths must not occur
+in the release archive.
 
 PHP-FPM request
 ---------------

@@ -1,6 +1,26 @@
 Upgrading
 =========
 
+4.1.0 (next release)
+--------------------
+
+The optional standalone ``RunwireWorkerPoolBackend`` now requires Runwire
+``^4.1.1``. Core messaging, native pools and existing host-context-only bindings
+remain independent of the new restart-policy APIs. Applications selecting the
+managed backend should upgrade the optional dependency before deployment::
+
+   composer require infocyph/runwire:^4.1.1
+
+Both backends now use per-slot consecutive crash budgets and bounded linear
+backoff. A clean worker cycle resets that slot; cumulative Runwire telemetry
+is not reset. Managed fatal exhaustion is mapped through typed metadata rather
+than text matching. The standalone Worker signal default is unchanged, but
+native pooled workers now receive cooperative stop handlers regardless of that
+option. Allow the current receive batch to settle within the grace period.
+Previously overflowing derived restart delays are rejected before forking.
+Existing explicit backend selection and child-only resource construction are
+unchanged. Do not use external signals as a portable clean-recycle mechanism.
+
 4.0.0
 -----
 
