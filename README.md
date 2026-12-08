@@ -35,7 +35,9 @@ Worker signal handling requires `ext-pcntl`; the standalone native and Runwire
 WorkerPool backends require the process capabilities they use.
 
 Database integrations support DBLayer 6.x from 6.2. CacheLayer coordination integrations
-support CacheLayer 4.x from 4.2. Runwire integration supports Runwire 4.x from 4.0.1.
+support CacheLayer 4.x from 4.2. The optional standalone Runwire WorkerPool
+backend requires Runwire 4.x from 4.1.1; the host-context-only integration
+retains its existing 4.0.1+ API contract.
 DBLayer owns database execution, driver behavior, effective bind limits,
 transaction retries, and after-commit callback lifecycle. Omnibus owns reservations, workflows,
 failure-state transitions, and delivery guarantees. Queue receive and workflow
@@ -124,8 +126,10 @@ long-running loop for one process. Hosts may supply a framework-neutral
 requiring signal delivery for each lifecycle decision. `WorkerOptions`
 defaults to signal-free operation; opt into SIGTERM/SIGINT handling explicitly
 with `handleSignals: true` when `ext-pcntl` is available. The optional native
-`WorkerPool` requires `ext-pcntl` and `ext-posix`. Runwire 4.x
-remains an optional explicitly selected alternative backend; construct PDO,
+`WorkerPool` requires `ext-pcntl` and `ext-posix`. Both pool backends use
+per-slot consecutive crash budgets, linear backoff and clean-cycle resets;
+pooled workers stop cooperatively even with standalone signal handling disabled.
+Runwire 4.1.1+ remains an optional explicitly selected alternative backend; construct PDO,
 Redis/Valkey, AMQP, SQS, and other process-bound resources inside its worker
 factory after fork. External Supervisor, systemd, Docker, or Kubernetes remains
 the preferred production supervisor when available.

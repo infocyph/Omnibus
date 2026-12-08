@@ -75,7 +75,7 @@ policy and does not contain the lifecycle object.
 
 ``WorkerPool`` is an optional fixed-process supervisor. Its native Unix/Linux
 backend requires ``ext-pcntl`` and ``ext-posix`` when selected and remains
-usable without Runwire. Runwire 4.x is an optional alternative
+usable without Runwire. Runwire 4.x from 4.1.1 is an optional alternative
 standalone backend and must be selected explicitly; ordinary FPM/request,
 Consumer, and single-process Worker usage does not construct either pool
 backend. The pool keeps the configured concurrency
@@ -84,9 +84,18 @@ bounded linear backoff. Exhausting the crash restart budget fails the pool and
 signals the remaining children to stop. Parent signal handlers are scoped to
 ``WorkerPool::run()`` and restored before it returns or rethrows.
 
-Native crash backoff uses per-slot monotonic deadlines. While a restart is
-pending, the parent continues lifecycle polling and child reaping; stopping
-cancels pending restarts and drains the remaining children.
+Both backends maintain independent consecutive crash budgets for stable slots.
+Each crash reserves one restart and waits the initial delay multiplied by the
+consecutive attempt, up to the configured maximum restart count. Clean worker
+completion resets only that slot's budget. Readiness alone does not reset it.
+The managed backend uses Runwire's native typed policy and fatal exhaustion
+metadata; the public pool exception remains a RuntimeException. While a restart
+is pending, the parent continues lifecycle polling and child reaping; stopping
+cancels pending restarts and drains the remaining children. Parent heartbeat
+polling ends at shutdown, rather than reporting misleading child activity.
+The native backend retains its historical clean SIGTERM exit classification;
+Runwire distinguishes explicit planned recycling from unplanned termination.
+External signals are not a portable way to request a clean recycle.
 
 The worker factory is invoked only after child process creation. With the native
 backend that means after ``fork()``; the Runwire backend provides the same
@@ -101,15 +110,17 @@ from a clean process state.
 Do not construct those resources in the pool parent and then reuse inherited
 handles in children. Omnibus tests record parent/factory/handler PIDs and build
 DBLayer connections inside the child factory to enforce this ownership model.
-The native backend reaps only the child PIDs it owns before returning or
-propagating restart-budget exhaustion. The released standalone Runwire
-supervisor remains a process-wide child reaper, so do not embed that standalone
-backend inside a host that owns unrelated child processes; host-context Runwire
-composition is a separate integration boundary.
+Both backends reap only their own child PIDs; unrelated child exit statuses
+remain owned by the host. However, both standalone supervisors temporarily
+own process-wide signal handlers. Do not run them concurrently with another
+signal owner or a host reaper that consumes their supervised child statuses.
+Host-context Runwire composition is a separate integration boundary.
 
 A host-owned parent ``WorkerLifecycle`` may be passed to ``WorkerPool`` for
 heartbeat and cooperative stop policy. Process-bound child lifecycle/resources
-still belong inside the worker factory. ``WorkerPool`` remains a Unix process
+still belong inside the worker factory. Parent heartbeat callbacks are lease
+polling, not child request counters. Exceptions from parent lifecycle callbacks
+request drain and preserve the original failure. ``WorkerPool`` remains a Unix process
 feature and does not emulate a Windows process pool.
 
 Example::
@@ -149,12 +160,16 @@ pooled worker exits cleanly because one of these limits is reached, the pool
 starts a fresh child for that slot. Use ``Worker`` directly when the process
 itself should terminate instead of being recycled by an in-process pool.
 
-Pool shutdown is bounded. SIGTERM or SIGINT asks children to stop cooperatively,
-then the parent reaps them until ``shutdownGraceSeconds`` expires. Any remaining
-children receive SIGKILL and are reaped before the pool returns. This prevents a
-standalone pool from waiting forever on a handler blocked in native database,
-network, filesystem, SDK, or extension code. The default grace period is 30
-seconds.
+Pool-owned SIGTERM/SIGINT handling requests cooperative stop independently of
+``WorkerOptions::handleSignals`` (which still defaults to false for standalone
+workers). The current bounded consumer receive batch may finish and settle; the
+worker stops before the next receive. The parent waits through
+``shutdownGraceSeconds``, then escalates remaining children to SIGKILL and uses
+bounded reaping. Native force cleanup has a one-second post-escalation bound;
+Runwire uses its documented supervisor shutdown fallback. Unreaped children
+are reported as failure, not successful shutdown. Blocking parent callbacks
+or uninterruptible kernel tasks cannot be preempted by a PHP timer. The default
+grace period is 30 seconds.
 
 Runwire selection is explicit: construct ``RunwireWorkerPoolBackend`` and pass
 it as ``backend`` when its supervisor semantics are desired. Installing Runwire
