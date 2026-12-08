@@ -16,11 +16,6 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     /** @var array<int,float> */
     private array $pendingRestarts = [];
 
-    private ?bool $previousAsyncSignals = null;
-
-    /** @var array<int,callable|int> */
-    private array $previousSignalHandlers = [];
-
     private ?float $shutdownDeadline = null;
 
     private ?float $shutdownGraceSeconds = null;
@@ -57,9 +52,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         $this->assertProcessSupport();
         $this->shutdownGraceSeconds = $shutdownGraceSeconds;
         $failure = null;
+        $signals = new NativeWorkerLifecycle();
 
         try {
-            $this->registerSignals();
+            $signals->install($this->stopFromSignal(...));
             try {
                 $this->supervise(
                     $workerFactory,
@@ -78,7 +74,7 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
             $failure ??= $error;
         } finally {
             try {
-                $this->restoreSignals();
+                $signals->restore();
             } catch (\Throwable $error) {
                 $failure ??= $error;
             }
@@ -287,39 +283,6 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         return true;
     }
 
-    /** @throws \RuntimeException When a previous signal handler is invalid. */
-    private function registerSignals(): void
-    {
-        foreach ([SIGTERM, SIGINT] as $signal) {
-            $handler = pcntl_signal_get_handler($signal);
-            $this->previousSignalHandlers[$signal] = is_callable($handler) ? $handler : match ($handler) {
-                SIG_DFL => SIG_DFL,
-                SIG_IGN => SIG_IGN,
-                default => throw new \RuntimeException('Unable to restore an invalid previous signal handler.'),
-            };
-        }
-        $this->previousAsyncSignals = pcntl_async_signals();
-        pcntl_async_signals(true);
-        if (!pcntl_signal(SIGTERM, $this->stopFromSignal(...), false)
-            || !pcntl_signal(SIGINT, $this->stopFromSignal(...), false)
-        ) {
-            throw new \RuntimeException('Unable to install WorkerPool signal handlers.');
-        }
-    }
-
-    /**
-     * @throws \RuntimeException When process support or worker supervision fails.
-     */
-    private function resetSignalsForChild(): void
-    {
-        pcntl_signal(SIGTERM, SIG_DFL);
-        pcntl_signal(SIGINT, SIG_DFL);
-        pcntl_async_signals(false);
-        if (!pcntl_sigprocmask(SIG_UNBLOCK, [SIGTERM, SIGINT])) {
-            throw new \RuntimeException('Unable to unblock Omnibus worker child signals.');
-        }
-    }
-
     /** @param array<int,int> $restarts */
     private function restartCrashedWorker(
         int $slot,
@@ -352,26 +315,6 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
                 unset($this->pendingRestarts[$slot]);
                 $this->spawn($slot, $workerFactory);
             }
-        }
-    }
-
-    /** @throws \RuntimeException When a previous signal handler cannot be restored. */
-    private function restoreSignals(): void
-    {
-        $failed = false;
-        foreach ($this->previousSignalHandlers as $signal => $handler) {
-            if (!pcntl_signal($signal, $handler)) {
-                $failed = true;
-            }
-        }
-        $this->previousSignalHandlers = [];
-
-        if ($this->previousAsyncSignals !== null) {
-            pcntl_async_signals($this->previousAsyncSignals);
-            $this->previousAsyncSignals = null;
-        }
-        if ($failed) {
-            throw new \RuntimeException('Unable to restore WorkerPool signal handlers.');
         }
     }
 
@@ -432,26 +375,10 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
 
         try {
-            $this->resetSignalsForChild();
-            $worker = null;
-            $stopping = false;
-            $stop = static function () use (&$worker, &$stopping): void {
-                $stopping = true;
-                $worker?->requestStop();
-            };
-            if (!pcntl_signal(SIGTERM, $stop) || !pcntl_signal(SIGINT, $stop)) {
-                throw new \RuntimeException('Unable to install worker child signal handlers.');
-            }
-            pcntl_async_signals(true);
-            $worker = $workerFactory($slot);
-            if ($stopping) {
-                $worker->requestStop();
-            }
-            $worker->run();
-            // Terminate without invoking shutdown callbacks inherited from the parent.
-            if (!pcntl_signal(SIGTERM, SIG_DFL)) {
-                throw new \RuntimeException('Unable to restore the worker termination signal.');
-            }
+            $lifecycle = new NativeWorkerLifecycle();
+            $lifecycle->prepareChild();
+            $workerFactory($slot)->runManaged($lifecycle);
+            $lifecycle->prepareCleanExit();
             $this->terminateChild(SIGTERM);
         } catch (\Throwable) {
             $this->terminateChild(SIGKILL);
