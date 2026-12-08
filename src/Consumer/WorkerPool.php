@@ -37,6 +37,9 @@ final readonly class WorkerPool
         if (!is_finite($restartBackoffSeconds) || $restartBackoffSeconds < 0.0) {
             throw new \InvalidArgumentException('Worker restart backoff must be finite and non-negative.');
         }
+        if (!is_finite($restartBackoffSeconds * (float) max(1, $maximumRestarts))) {
+            throw new \InvalidArgumentException('Worker maximum restart backoff must be finite.');
+        }
         if (!is_finite($shutdownGraceSeconds) || $shutdownGraceSeconds <= 0.0) {
             throw new \InvalidArgumentException('Worker shutdown grace must be positive and finite.');
         }

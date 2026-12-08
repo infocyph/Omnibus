@@ -483,3 +483,11 @@ test('worker pool resets consecutive crashes after a clean worker cycle', functi
         unlink($report);
     }
 })->with(['native', 'runwire']);
+
+test('worker pool rejects an overflowing derived restart backoff before spawning', function (): void {
+    expect(fn () => new WorkerPool(
+        static fn (): Worker => omnibusMatrixIdleWorker(),
+        maximumRestarts: PHP_INT_MAX,
+        restartBackoffSeconds: PHP_FLOAT_MAX,
+    ))->toThrow(InvalidArgumentException::class, 'maximum restart backoff must be finite');
+});

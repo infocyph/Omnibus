@@ -355,16 +355,23 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
         }
     }
 
+    /** @throws \RuntimeException When a previous signal handler cannot be restored. */
     private function restoreSignals(): void
     {
+        $failed = false;
         foreach ($this->previousSignalHandlers as $signal => $handler) {
-            pcntl_signal($signal, $handler);
+            if (!pcntl_signal($signal, $handler)) {
+                $failed = true;
+            }
         }
         $this->previousSignalHandlers = [];
 
         if ($this->previousAsyncSignals !== null) {
             pcntl_async_signals($this->previousAsyncSignals);
             $this->previousAsyncSignals = null;
+        }
+        if ($failed) {
+            throw new \RuntimeException('Unable to restore WorkerPool signal handlers.');
         }
     }
 
@@ -392,7 +399,16 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
     private function signalChildren(int $signal): void
     {
         foreach (array_keys($this->children) as $pid) {
-            posix_kill($pid, $signal);
+            $status = 0;
+            $waited = pcntl_waitpid($pid, $status, WNOHANG);
+            if ($waited === $pid || ($waited === -1 && pcntl_get_last_error() === PCNTL_ECHILD)) {
+                unset($this->children[$pid]);
+
+                continue;
+            }
+            if ($waited === 0) {
+                posix_kill($pid, $signal);
+            }
         }
     }
 
@@ -433,7 +449,9 @@ final class NativeWorkerPoolBackend implements WorkerPoolBackend
             }
             $worker->run();
             // Terminate without invoking shutdown callbacks inherited from the parent.
-            pcntl_signal(SIGTERM, SIG_DFL);
+            if (!pcntl_signal(SIGTERM, SIG_DFL)) {
+                throw new \RuntimeException('Unable to restore the worker termination signal.');
+            }
             $this->terminateChild(SIGTERM);
         } catch (\Throwable) {
             $this->terminateChild(SIGKILL);
