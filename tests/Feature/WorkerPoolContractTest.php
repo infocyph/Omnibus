@@ -246,7 +246,7 @@ test('worker pool backends restart pending slots and exhaust the crash budget', 
 })->with(['native', 'runwire']);
 
 
-test('native worker pool leaves unrelated child status owned by the host', function (): void {
+test('worker pool leaves unrelated child status owned by the host', function (string $backend): void {
     $externalPid = pcntl_fork();
     if ($externalPid === -1) {
         throw new RuntimeException('Unable to fork unrelated host child.');
@@ -290,7 +290,7 @@ test('native worker pool leaves unrelated child status owned by the host', funct
                     ),
                 );
             },
-            backend: new NativeWorkerPoolBackend(),
+            backend: omnibusMatrixBackend($backend),
             lifecycle: $lifecycle,
             lifecycleIntervalSeconds: 0.01,
             shutdownGraceSeconds: 0.2,
@@ -314,7 +314,7 @@ test('native worker pool leaves unrelated child status owned by the host', funct
             pcntl_waitpid($externalPid, $status);
         }
     }
-});
+})->with(['native', 'runwire']);
 
 test('native worker pool reaps concurrent owned crashes without touching foreign children', function (): void {
     $pool = new WorkerPool(
@@ -360,3 +360,126 @@ test('native worker pool forgets only the owned pid already consumed from the ke
     expect($reap->invoke($backend))->toBeTrue()
         ->and($children->getValue($backend))->toBe([$otherPid => 1]);
 });
+
+/** @throws \InvalidArgumentException */
+function omnibusMatrixIdleWorker(?float $maxRuntimeSeconds = null): Worker
+{
+    $clock = new FrozenClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+
+    return new Worker(
+        new Consumer(
+            new InMemoryTransport($clock),
+            new HandlerInvoker(new HandlerMap([])),
+            new ExponentialRetryStrategy(),
+            new InMemoryFailureStore(),
+            $clock,
+        ),
+        new WorkerOptions(
+            idleSleepSeconds: 0.001,
+            maxIdleSleepSeconds: 0.001,
+            maxRuntimeSeconds: $maxRuntimeSeconds,
+        ),
+    );
+}
+
+test('worker pool crash budgets are independent for each stable slot', function (string $backend): void {
+    $report = tempnam(sys_get_temp_dir(), 'omnibus-slot-budget-');
+    if ($report === false) {
+        throw new RuntimeException('Unable to allocate slot budget report.');
+    }
+    $started = hrtime(true);
+    try {
+        $pool = new WorkerPool(
+            static function (int $slot) use ($report): Worker {
+                $line = (string) $slot;
+                $previous = file($report, FILE_IGNORE_NEW_LINES);
+                if (!is_array($previous)) {
+                    throw new RuntimeException('Unable to read slot budget report.');
+                }
+                file_put_contents($report, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+                if (!in_array($line, $previous, true)) {
+                    throw new RuntimeException('intentional first crash for slot');
+                }
+
+                return omnibusMatrixIdleWorker();
+            },
+            concurrency: 2,
+            maximumRestarts: 1,
+            restartBackoffSeconds: 0.01,
+            shutdownGraceSeconds: 0.2,
+            backend: omnibusMatrixBackend($backend),
+            lifecycle: new RecordingWorkerLifecycle(
+                onStopRequested: static function () use ($report, $started): bool {
+                    $lines = file($report, FILE_IGNORE_NEW_LINES);
+                    if (!is_array($lines)) {
+                        throw new RuntimeException('Unable to read slot budget report.');
+                    }
+                    if ((hrtime(true) - $started) / 1_000_000_000 > 5.0) {
+                        throw new RuntimeException('Timed out waiting for independent slot restarts.');
+                    }
+
+                    return count($lines) >= 4;
+                },
+            ),
+            lifecycleIntervalSeconds: 0.01,
+        );
+        $pool->run();
+        $lines = file($report, FILE_IGNORE_NEW_LINES);
+        if (!is_array($lines)) {
+            throw new RuntimeException('Unable to read final slot budget report.');
+        }
+        sort($lines);
+        expect($lines)->toBe(['0', '0', '1', '1']);
+        omnibusAssertNoWorkerChildren();
+    } finally {
+        unlink($report);
+    }
+})->with(['native', 'runwire']);
+
+test('worker pool resets consecutive crashes after a clean worker cycle', function (string $backend): void {
+    $report = tempnam(sys_get_temp_dir(), 'omnibus-reset-budget-');
+    if ($report === false) {
+        throw new RuntimeException('Unable to allocate reset budget report.');
+    }
+    $started = hrtime(true);
+    try {
+        $pool = new WorkerPool(
+            static function () use ($report): Worker {
+                $lines = file($report, FILE_IGNORE_NEW_LINES);
+                if (!is_array($lines)) {
+                    throw new RuntimeException('Unable to read reset budget report.');
+                }
+                $cycle = count($lines) + 1;
+                file_put_contents($report, $cycle . PHP_EOL, FILE_APPEND | LOCK_EX);
+                if ($cycle === 1 || $cycle === 3) {
+                    throw new RuntimeException('intentional crash surrounding clean cycle');
+                }
+
+                return omnibusMatrixIdleWorker($cycle === 2 ? 0.02 : null);
+            },
+            maximumRestarts: 1,
+            restartBackoffSeconds: 0.01,
+            shutdownGraceSeconds: 0.2,
+            backend: omnibusMatrixBackend($backend),
+            lifecycle: new RecordingWorkerLifecycle(
+                onStopRequested: static function () use ($report, $started): bool {
+                    $lines = file($report, FILE_IGNORE_NEW_LINES);
+                    if (!is_array($lines)) {
+                        throw new RuntimeException('Unable to read reset budget report.');
+                    }
+                    if ((hrtime(true) - $started) / 1_000_000_000 > 5.0) {
+                        throw new RuntimeException('Timed out waiting for clean-cycle budget reset.');
+                    }
+
+                    return count($lines) >= 4;
+                },
+            ),
+            lifecycleIntervalSeconds: 0.01,
+        );
+        $pool->run();
+        expect(file($report, FILE_IGNORE_NEW_LINES))->toBe(['1', '2', '3', '4']);
+        omnibusAssertNoWorkerChildren();
+    } finally {
+        unlink($report);
+    }
+})->with(['native', 'runwire']);

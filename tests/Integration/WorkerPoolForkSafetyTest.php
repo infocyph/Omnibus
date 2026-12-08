@@ -9,6 +9,7 @@ use Infocyph\DBLayer\Connection\ConnectionConfig;
 use Infocyph\Omnibus\Clock\SystemClock;
 use Infocyph\Omnibus\Consumer\Consumer;
 use Infocyph\Omnibus\Consumer\NativeWorkerPoolBackend;
+use Infocyph\Omnibus\Consumer\RunwireWorkerPoolBackend;
 use Infocyph\Omnibus\Consumer\Worker;
 use Infocyph\Omnibus\Consumer\WorkerOptions;
 use Infocyph\Omnibus\Consumer\WorkerPool;
@@ -25,7 +26,7 @@ use Infocyph\Omnibus\Tests\Fixtures\TestSerializer;
 use PDO;
 use RuntimeException;
 
-test('WorkerPool constructs DBLayer resources inside the forked child factory', function (): void {
+test('WorkerPool constructs child-owned DBLayer resources and settles in-flight work during drain', function (string $backend): void {
     if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
         throw new RuntimeException('WorkerPool fork-safety integration requires pdo_sqlite.');
     }
@@ -43,6 +44,7 @@ test('WorkerPool constructs DBLayer resources inside the forked child factory', 
         throw new RuntimeException('Unable to resolve the parent PID.');
     }
 
+    $started = hrtime(true);
     try {
         $seed = new Connection(ConnectionConfig::fromArray($configuration));
         foreach (QueueSchema::statements('sqlite') as $statement) {
@@ -54,12 +56,15 @@ test('WorkerPool constructs DBLayer resources inside the forked child factory', 
         unset($seedTransport, $seed);
 
         $lifecycle = new RecordingWorkerLifecycle(
-            onStopRequested: static function () use ($report): bool {
+            onStopRequested: static function () use ($report, $started): bool {
+                if ((hrtime(true) - $started) / 1_000_000_000 > 5.0) {
+                    throw new RuntimeException('Timed out waiting for the fork-safe handler.');
+                }
                 if (!is_file($report)) {
                     return false;
                 }
 
-                return str_contains((string) file_get_contents($report), 'handled:');
+                return str_contains((string) file_get_contents($report), 'started:');
             },
         );
         $pool = new WorkerPool(
@@ -82,6 +87,11 @@ test('WorkerPool constructs DBLayer resources inside the forked child factory', 
                                 if (!is_int($handlerPid)) {
                                     throw new RuntimeException('Unable to resolve the child handler PID.');
                                 }
+                                file_put_contents($report, 'started:' . $handlerPid . PHP_EOL, FILE_APPEND | LOCK_EX);
+                                $deadline = hrtime(true) + 100_000_000;
+                                while (hrtime(true) < $deadline) {
+                                    usleep(1_000);
+                                }
                                 file_put_contents(
                                     $report,
                                     'handled:' . $handlerPid . PHP_EOL,
@@ -101,10 +111,10 @@ test('WorkerPool constructs DBLayer resources inside the forked child factory', 
                     ),
                 );
             },
-            backend: new NativeWorkerPoolBackend(),
+            backend: $backend === 'native' ? new NativeWorkerPoolBackend() : new RunwireWorkerPoolBackend(),
             lifecycle: $lifecycle,
             lifecycleIntervalSeconds: 0.01,
-            shutdownGraceSeconds: 0.2,
+            shutdownGraceSeconds: 1.0,
         );
 
         $pool->run();
@@ -144,4 +154,4 @@ test('WorkerPool constructs DBLayer resources inside the forked child factory', 
             }
         }
     }
-});
+})->with(['native', 'runwire']);
