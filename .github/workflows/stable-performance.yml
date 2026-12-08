@@ -52,7 +52,7 @@ jobs:
             $c["require"]["infocyph/uid"]="^6.0.2";
             $c["require-dev"]["infocyph/cachelayer"]="^4.2";
             $c["require-dev"]["infocyph/dblayer"]="^6.2";
-            $c["require-dev"]["infocyph/runwire"]="^4.0.1";
+            $c["require-dev"]["infocyph/runwire"]="^4.1.1";
             file_put_contents($p,json_encode($c,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
           '
       - name: Lock all variants and capture hashes
