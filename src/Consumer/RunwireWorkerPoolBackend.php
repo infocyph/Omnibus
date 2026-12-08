@@ -6,6 +6,9 @@ namespace Infocyph\Omnibus\Consumer;
 
 use Infocyph\Runwire\Exception\SupervisorException;
 use Infocyph\Runwire\Loop\SelectLoop;
+use Infocyph\Runwire\Supervisor\Enum\RestartBackoffMode;
+use Infocyph\Runwire\Supervisor\Enum\RestartBudgetMode;
+use Infocyph\Runwire\Supervisor\Enum\WorkerExitReason;
 use Infocyph\Runwire\Supervisor\RestartPolicy;
 use Infocyph\Runwire\Supervisor\Supervisor;
 use Infocyph\Runwire\Supervisor\WorkerContext;
@@ -14,8 +17,6 @@ use Infocyph\Runwire\Supervisor\WorkerRecyclePolicy;
 
 final class RunwireWorkerPoolBackend implements WorkerPoolBackend
 {
-    private const float RESTART_WINDOW_SECONDS = 31_536_000.0;
-
     private bool $stopRequested = false;
 
     private ?Supervisor $supervisor = null;
@@ -87,9 +88,14 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         foreach ([Supervisor::class, WorkerContext::class, WorkerGroup::class] as $class) {
             if (!class_exists($class)) {
                 throw new \RuntimeException(
-                    'The Runwire WorkerPool backend requires infocyph/runwire 4.0.1 or later within the supported 4.x line.',
+                    'The Runwire WorkerPool backend requires infocyph/runwire 4.1.1 or later within the supported 4.x line.',
                 );
             }
+        }
+        if (!enum_exists(RestartBudgetMode::class) || !enum_exists(RestartBackoffMode::class)) {
+            throw new \RuntimeException(
+                'The Runwire WorkerPool backend requires infocyph/runwire 4.1.1 or later within the supported 4.x line.',
+            );
         }
         foreach (['pcntl_fork', 'pcntl_waitpid', 'posix_kill'] as $function) {
             if (!function_exists($function)) {
@@ -128,12 +134,10 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
             },
             restartPolicy: new RestartPolicy(
                 maxRestarts: $maximumRestarts,
-                windowSeconds: self::RESTART_WINDOW_SECONDS,
                 initialBackoffSeconds: $restartBackoffSeconds,
-                maxBackoffSeconds: max(
-                    $restartBackoffSeconds,
-                    $restartBackoffSeconds * (float) max(1, $maximumRestarts),
-                ),
+                maxBackoffSeconds: $restartBackoffSeconds * (float) max(1, $maximumRestarts),
+                budgetMode: RestartBudgetMode::SLOT_CONSECUTIVE,
+                backoffMode: RestartBackoffMode::LINEAR,
             ),
             recyclePolicy: new WorkerRecyclePolicy(
                 gracefulTimeoutSeconds: $shutdownGraceSeconds,
@@ -231,7 +235,7 @@ final class RunwireWorkerPoolBackend implements WorkerPoolBackend
         if ($supervisorFailure === null) {
             return;
         }
-        if (str_contains($supervisorFailure->getMessage(), 'Restart budget exhausted')) {
+        if ($supervisorFailure->reason === WorkerExitReason::RESTART_BUDGET_EXHAUSTED) {
             throw new \RuntimeException(
                 'WorkerPool exhausted its restart budget.',
                 previous: $supervisorFailure,
